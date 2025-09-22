@@ -1,0 +1,74 @@
+# SocialConnect - Multi-Platform Social Media Management
+
+## Overview
+
+SocialConnect is a comprehensive social media management platform that enables businesses to manage multiple social media accounts across LinkedIn, X (Twitter), Instagram, and Facebook from a single unified interface. The application provides advanced scheduling, analytics, team collaboration, and billing management capabilities.
+
+The platform follows a modular architecture with a React frontend, Express.js backend, PostgreSQL database using Drizzle ORM, and integrates with Clerk for authentication, Stripe for billing, and Supabase for real-time features.
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+- **Framework**: React with TypeScript using Vite as the build tool
+- **UI Library**: Radix UI components with shadcn/ui design system
+- **Styling**: Tailwind CSS with custom design tokens following Material Design principles
+- **State Management**: TanStack Query for server state management
+- **Routing**: Wouter for client-side routing
+- **Theme**: Dark mode primary with optional light mode support
+
+### Backend Architecture
+- **Framework**: Express.js with TypeScript
+- **Authentication**: Clerk SDK for user management and JWT token verification
+- **Database ORM**: Drizzle ORM with PostgreSQL
+- **API Design**: RESTful endpoints with middleware-based authentication
+- **Error Handling**: Centralized error handling with structured responses
+
+### Database Schema
+- **Users**: Company profiles with tier-based billing (basic/premium/enterprise)
+- **Social Accounts**: OAuth token management for multiple platforms per user
+- **Posts**: Content scheduling with platform-specific targeting
+- **Subscriptions**: Stripe integration for billing management
+- **Data Relationships**: User-centric with cascading deletes for data integrity
+
+### Authentication & Authorization
+- **Primary Auth**: Clerk for user authentication and session management
+- **API Security**: JWT token verification middleware for all protected routes
+- **Role-based Access**: Tier-based feature restrictions (basic/premium/enterprise)
+- **Resource Ownership**: User-scoped data access with ownership validation
+
+### UI/UX Design System
+- **Color Palette**: Modern blue primary with dark mode focus
+- **Typography**: Inter font family with JetBrains Mono for technical data
+- **Layout**: Collapsible sidebar navigation with platform-specific sections
+- **Components**: Material Design patterns optimized for data-dense interfaces
+- **Responsive**: Mobile-first design with adaptive layouts
+
+## External Dependencies
+
+### Authentication Services
+- **Clerk**: User authentication, session management, and user profile data
+- **Integration**: JWT token verification and user metadata synchronization
+
+### Payment Processing
+- **Stripe**: Subscription billing, payment processing, and customer management
+- **Features**: Tiered pricing, automatic billing, and usage-based restrictions
+
+### Database & Storage
+- **Neon Database**: Managed PostgreSQL hosting with connection pooling
+- **Supabase**: Real-time features and additional database utilities
+- **Drizzle ORM**: Type-safe database operations and schema migrations
+
+### Social Media APIs
+- **Platform Integrations**: LinkedIn, X (Twitter), Instagram, Facebook APIs
+- **OAuth Management**: Secure token storage and automatic refresh handling
+- **Content Publishing**: Cross-platform posting with platform-specific formatting
+
+### Development Tools
+- **Vite**: Frontend build tool with hot module replacement
+- **TypeScript**: Type safety across frontend and backend
+- **Tailwind CSS**: Utility-first styling with custom design tokens
+- **TanStack Query**: Server state management and caching
