@@ -11,6 +11,7 @@
     "db:push": "drizzle-kit push"
   },
   "dependencies": {
+    "@clerk/clerk-react": "^5.48.1",
     "@clerk/clerk-sdk-node": "^4.13.23",
     "@clerk/nextjs": "^6.32.2",
     "@hookform/resolvers": "^3.10.0",

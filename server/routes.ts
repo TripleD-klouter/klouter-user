@@ -27,6 +27,13 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Public endpoint to get Clerk configuration
+  app.get("/api/config/clerk", (req, res) => {
+    res.json({ 
+      publishableKey: process.env.CLERK_PUBLISHABLE_KEY || "" 
+    });
+  });
+
   // User profile management (Clerk handles authentication)
   app.get("/api/user/profile", authenticateClerk, async (req, res) => {
     try {

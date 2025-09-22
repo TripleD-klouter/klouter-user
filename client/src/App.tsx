@@ -12,6 +12,8 @@ import Billing from "@/pages/Billing";
 import Onboarding from "@/pages/Onboarding";
 import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
+import { ClerkProvider, SignedIn, SignedOut, RedirectToSignIn, useUser } from "@clerk/clerk-react";
+import { useQuery } from "@tanstack/react-query";
 
 function Router() {
   return (
@@ -25,8 +27,9 @@ function Router() {
   );
 }
 
-function App() {
+function AuthenticatedApp() {
   const [location] = useLocation();
+  const { user } = useUser();
   
   // Custom sidebar width for social media management platform
   const style = {
@@ -39,41 +42,96 @@ function App() {
 
   if (isOnboardingPage) {
     return (
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <Router />
-          <Toaster />
-        </TooltipProvider>
-      </QueryClientProvider>
+      <div className="w-full h-screen">
+        <Router />
+      </div>
     );
   }
 
   return (
+    <SidebarProvider style={style as React.CSSProperties}>
+      <div className="flex h-screen w-full">
+        <AppSidebar 
+          currentPath={location}
+          connectedAccounts={{
+            linkedin: 2,
+            twitter: 1,
+            instagram: 0,
+            facebook: 1
+          }}
+          tier="premium"
+        />
+        <div className="flex flex-col flex-1">
+          <header className="flex items-center justify-between p-2 border-b">
+            <SidebarTrigger data-testid="button-sidebar-toggle" />
+            <div className="flex items-center gap-4">
+              <span className="text-sm text-muted-foreground">
+                {user?.emailAddresses[0]?.emailAddress}
+              </span>
+              <ThemeToggle />
+            </div>
+          </header>
+          <main className="flex-1 overflow-auto">
+            <Router />
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  );
+}
+
+function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
+  const { data: config, isLoading, error } = useQuery({
+    queryKey: ['/api/config/clerk'],
+    queryFn: () => fetch('/api/config/clerk').then(res => res.json())
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="text-center">
+          <div className="animate-pulse">
+            <div className="h-8 w-48 bg-muted rounded mb-4"></div>
+            <div className="h-4 w-32 bg-muted rounded"></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !config?.publishableKey) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4">Configuration Error</h1>
+          <p className="text-muted-foreground">
+            Unable to load authentication configuration. Please try refreshing.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ClerkProvider publishableKey={config.publishableKey}>
+      {children}
+    </ClerkProvider>
+  );
+}
+
+function App() {
+
+  return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <SidebarProvider style={style as React.CSSProperties}>
-          <div className="flex h-screen w-full">
-            <AppSidebar 
-              currentPath={location}
-              connectedAccounts={{
-                linkedin: 2,
-                twitter: 1,
-                instagram: 0,
-                facebook: 1
-              }}
-              tier="premium"
-            />
-            <div className="flex flex-col flex-1">
-              <header className="flex items-center justify-between p-2 border-b">
-                <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <ThemeToggle />
-              </header>
-              <main className="flex-1 overflow-auto">
-                <Router />
-              </main>
-            </div>
-          </div>
-        </SidebarProvider>
+        <ClerkProviderWrapper>
+          <SignedIn>
+            <AuthenticatedApp />
+          </SignedIn>
+          <SignedOut>
+            <RedirectToSignIn />
+          </SignedOut>
+        </ClerkProviderWrapper>
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
