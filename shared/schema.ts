@@ -12,11 +12,9 @@ export type SocialPlatform = z.infer<typeof socialPlatformEnum>;
 export type PostStatus = z.infer<typeof postStatusEnum>;
 export type BillingTier = z.infer<typeof billingTierEnum>;
 
-// Users table
+// Users table - stores additional user data beyond Clerk
 export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  id: text("id").primaryKey(), // Clerk user ID
   email: text("email").notNull().unique(),
   companyName: text("company_name"),
   industry: text("industry"),
@@ -31,7 +29,7 @@ export const users = pgTable("users", {
 // Social Accounts table
 export const socialAccounts = pgTable("social_accounts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   platform: text("platform").notNull(), // linkedin, twitter, instagram, facebook
   accountName: text("account_name").notNull(),
   accountId: text("account_id").notNull(), // platform-specific account ID
@@ -46,7 +44,7 @@ export const socialAccounts = pgTable("social_accounts", {
 // Posts table
 export const posts = pgTable("posts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   content: text("content").notNull(),
   mediaUrls: text("media_urls").array(), // array of image/video URLs
   platforms: text("platforms").array().notNull(), // which platforms to post to
@@ -61,7 +59,7 @@ export const posts = pgTable("posts", {
 // Billing subscriptions table
 export const subscriptions = pgTable("subscriptions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   stripeSubscriptionId: text("stripe_subscription_id").notNull().unique(),
   tier: text("tier").notNull(), // basic, premium, enterprise
   status: text("status").notNull(), // active, canceled, past_due, etc.
@@ -73,8 +71,6 @@ export const subscriptions = pgTable("subscriptions", {
 
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
   email: true,
   companyName: true,
   industry: true,
