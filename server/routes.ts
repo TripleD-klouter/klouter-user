@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { 
@@ -21,9 +22,10 @@ import {
   authorizePostOwner
 } from './clerk-auth';
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
+// Direct Stripe integration approach (removed complex sync engine)
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2025-08-27.basil',
+  apiVersion: '2024-11-20.acacia',
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -32,6 +34,87 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ 
       publishableKey: process.env.CLERK_PUBLISHABLE_KEY || "" 
     });
+  });
+
+  // Direct Stripe billing integration (secure, consolidated)
+
+  app.get("/api/billing/subscription", authenticateClerk, async (req, res) => {
+    try {
+      // Find customer by email
+      const customers = await stripe.customers.list({
+        email: req.user!.email,
+        limit: 1,
+      });
+
+      if (customers.data.length === 0) {
+        return res.json({ subscription: null, customer: null });
+      }
+
+      const customer = customers.data[0];
+      
+      // Get active subscriptions
+      const subscriptions = await stripe.subscriptions.list({
+        customer: customer.id,
+        status: 'active',
+        limit: 1,
+      });
+
+      const subscription = subscriptions.data.length > 0 ? subscriptions.data[0] : null;
+
+      res.json({ subscription, customer });
+    } catch (error) {
+      console.error('Error fetching subscription:', error);
+      res.status(500).json({ error: "Failed to fetch subscription" });
+    }
+  });
+
+  // Require authentication for products (security improvement)
+  app.get("/api/billing/products", authenticateClerk, async (req, res) => {
+    try {
+      const products = await stripe.products.list({
+        active: true,
+        expand: ['data.default_price'],
+      });
+
+      res.json({ products: products.data });
+    } catch (error) {
+      console.error('Error fetching products:', error);
+      res.status(500).json({ error: "Failed to fetch products" });
+    }
+  });
+
+  // Simple Stripe webhook for subscription updates
+  app.post("/api/webhooks/stripe", express.raw({ type: 'application/json' }), async (req, res) => {
+    const sig = req.headers['stripe-signature'];
+    const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    
+    if (!sig || !endpointSecret) {
+      return res.status(400).json({ error: 'Missing webhook signature or secret' });
+    }
+
+    try {
+      const event = stripe.webhooks.constructEvent(req.body, sig as string, endpointSecret);
+      
+      // Handle subscription events
+      switch (event.type) {
+        case 'customer.subscription.created':
+        case 'customer.subscription.updated':
+        case 'customer.subscription.deleted':
+          console.log(`Handled ${event.type}:`, event.data.object.id);
+          // TODO: Update user tier in database based on subscription status
+          break;
+        case 'checkout.session.completed':
+          console.log('Checkout completed:', event.data.object.id);
+          break;
+        default:
+          console.log(`Unhandled event type: ${event.type}`);
+      }
+
+      res.json({ received: true });
+    } catch (error) {
+      console.error('Stripe webhook error:', error);
+      res.status(400).json({ error: 'Webhook processing failed' });
+    }
   });
 
   // User profile management (Clerk handles authentication)
@@ -242,10 +325,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/billing/create-checkout-session", authenticateClerk, async (req, res) => {
     try {
       const { tier, priceId } = req.body;
-      const userId = req.user?.id; // Use authenticated user's ID
+      const userId = req.user?.id;
       
       if (!userId) {
         return res.status(401).json({ error: "Authentication required" });
+      }
+      
+      // Validate tier and priceId mapping (security)
+      const validTierPrices = {
+        'basic': ['price_1S1sbnF0ZEMt3ZfqG4L76bek'], // SEED
+        'premium': ['price_1S1seZF0ZEMt3ZfqtqFdlsIQ'], // GROW  
+        'enterprise': ['price_1S1shGF0ZEMt3ZfqsCycpOcp'] // FARM
+      };
+      
+      if (!tier || !validTierPrices[tier as keyof typeof validTierPrices]?.includes(priceId)) {
+        return res.status(400).json({ error: "Invalid tier or price combination" });
       }
       
       const user = await storage.getUser(userId);
@@ -268,12 +362,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const session = await stripe.checkout.sessions.create({
         customer: customerId,
         payment_method_types: ['card'],
-        line_items: [
-          {
-            price: priceId,
-            quantity: 1,
-          },
-        ],
+        line_items: [{
+          price: priceId,
+          quantity: 1,
+        }],
         mode: 'subscription',
         success_url: `${process.env.APP_BASE_URL || 'http://localhost:5000'}/billing?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${process.env.APP_BASE_URL || 'http://localhost:5000'}/billing`,
@@ -285,6 +377,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({ sessionId: session.id });
     } catch (error) {
+      console.error('Error creating checkout session:', error);
       res.status(500).json({ error: "Failed to create checkout session" });
     }
   });
