@@ -22,15 +22,11 @@ import {
   Users
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { useQuery } from "@tanstack/react-query";
+import { useUser } from "@clerk/clerk-react";
 
 interface AppSidebarProps {
   currentPath?: string;
-  connectedAccounts: {
-    linkedin: number;
-    twitter: number;
-    instagram: number;
-    facebook: number;
-  };
   tier: "basic" | "premium" | "enterprise";
 }
 
@@ -54,7 +50,31 @@ const socialPlatforms = [
   { title: "Facebook", icon: Facebook, color: "text-blue-700", key: "facebook" as const },
 ];
 
-export function AppSidebar({ currentPath = "/", connectedAccounts, tier }: AppSidebarProps) {
+export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
+  const { user } = useUser();
+  
+  // Fetch real social accounts for sidebar counts
+  const { data: accountsData } = useQuery<{accounts: Array<{platform: string, isConnected: boolean}>}>({
+    queryKey: ['/api/social/accounts'],
+    enabled: !!user?.id,
+  });
+  
+  // Calculate connected account counts by platform
+  const connectedAccounts = {
+    linkedin: 0,
+    twitter: 0,
+    instagram: 0,
+    facebook: 0,
+  };
+  
+  if (accountsData?.accounts) {
+    accountsData.accounts.forEach((account) => {
+      if (account.isConnected) {
+        connectedAccounts[account.platform as keyof typeof connectedAccounts]++;
+      }
+    });
+  }
+  
   const handleNavClick = (url: string) => {
     console.log(`Navigating to ${url}`);
   };

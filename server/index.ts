@@ -14,7 +14,7 @@ app.use(session({
     secure: process.env.NODE_ENV === 'production',
     httpOnly: true,
     maxAge: 1000 * 60 * 15, // 15 minutes for OAuth flow
-    sameSite: 'strict'
+    sameSite: 'lax' // FIXED: Changed from 'strict' to 'lax' for OAuth cross-site redirects
   }
 }));
 

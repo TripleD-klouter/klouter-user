@@ -125,7 +125,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // LinkedIn OAuth Integration
+  // LinkedIn OAuth Integration - FIXED: Direct redirect instead of JSON
   app.get("/api/auth/linkedin", authenticateClerk, async (req, res) => {
     try {
       const { url, state } = generateLinkedInAuthUrl();
@@ -134,7 +134,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       req.session = req.session || {};
       (req.session as any).linkedinState = state;
       
-      res.json({ authUrl: url });
+      // FIXED: Direct redirect to LinkedIn OAuth instead of returning JSON
+      res.redirect(url);
     } catch (error) {
       console.error("LinkedIn auth URL generation failed:", error);
       res.status(500).json({ error: "Failed to generate LinkedIn auth URL" });
@@ -218,8 +219,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Redirect to success page or return success response
-      res.redirect(`${process.env.NODE_ENV === 'development' ? 'http://localhost:5000' : ''}/dashboard?linkedin_connected=true`);
+      // FIXED: Redirect to correct route (app routes Dashboard at "/" not "/dashboard")
+      res.redirect(`${process.env.NODE_ENV === 'development' ? 'http://localhost:5000' : ''}/?linkedin_connected=true`);
     } catch (error) {
       console.error("LinkedIn OAuth callback error:", error);
       res.status(500).json({ error: "LinkedIn authentication failed" });
@@ -500,6 +501,118 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Failed to delete social account" });
+    }
+  });
+
+  // REAL Frontend-specific endpoints (replacing mock data)
+  app.get("/api/social/accounts", authenticateClerk, async (req, res) => {
+    try {
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      
+      if (!user.length || !user[0].currentTenantId) {
+        return res.json({ accounts: [] });
+      }
+      
+      const tenantId = user[0].currentTenantId;
+      
+      // Fetch actual social accounts from database - FIXED: Remove non-existent columns
+      const accounts = await db.select({
+        id: socialAccounts.id,
+        platform: socialAccounts.platform,
+        accountName: socialAccounts.accountName,
+        metadata: socialAccounts.metadata, // Contains follower count and other data
+        isConnected: socialAccounts.isConnected, 
+        accountId: socialAccounts.accountId,
+      })
+      .from(socialAccounts)
+      .where(eq(socialAccounts.tenantId, tenantId));
+      
+      // Transform to frontend format - FIXED: Remove non-existent fields, set defaults
+      const formattedAccounts = accounts.map(account => ({
+        platform: account.platform,
+        accountName: account.accountName,
+        followers: (account.metadata as any)?.followerCount || 0, // Extract from metadata
+        isConnected: account.isConnected,
+        isPrimary: false, // Default value since column doesn't exist
+        hasErrors: false, // Default value since column doesn't exist  
+      }));
+      
+      res.json({ accounts: formattedAccounts });
+    } catch (error) {
+      console.error("Error fetching social accounts:", error);
+      res.status(500).json({ error: "Failed to fetch social accounts" });
+    }
+  });
+
+  // REAL Dashboard stats endpoint 
+  app.get("/api/dashboard/stats", authenticateClerk, async (req, res) => {
+    try {
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      
+      if (!user.length || !user[0].currentTenantId) {
+        return res.json({
+          totalAccounts: 0,
+          scheduledPosts: 0,
+          totalEngagement: 0,
+          monthlyGrowth: 0,
+          recentPosts: [],
+          platformStats: []
+        });
+      }
+      
+      const tenantId = user[0].currentTenantId;
+      
+      // Fetch real statistics from database - FIXED: Use isConnected consistently  
+      const connectedAccounts = await db.select()
+        .from(socialAccounts)
+        .where(and(eq(socialAccounts.tenantId, tenantId), eq(socialAccounts.isConnected, true)));
+        
+      const allPosts = await db.select()
+        .from(posts)
+        .where(eq(posts.tenantId, tenantId));
+        
+      const scheduledPosts = allPosts.filter(post => post.status === 'scheduled');
+      const recentPosts = allPosts
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 4);
+        
+      // Calculate platform stats from connected accounts - FIXED: Use metadata for followers
+      const platformStats = connectedAccounts.map(account => ({
+        platform: account.platform,
+        followers: (account.metadata as any)?.followerCount || 0, // Extract from metadata  
+        engagement: 0, // TODO: Calculate real engagement from post metrics
+        posts: allPosts.filter(post => 
+          post.platforms.includes(account.platform) && post.status === 'published'
+        ).length,
+      }));
+      
+      // Format recent posts for frontend
+      const formattedRecentPosts = recentPosts.map(post => ({
+        platform: post.platforms[0] as "linkedin" | "twitter" | "instagram" | "facebook",
+        content: post.content.slice(0, 100) + (post.content.length > 100 ? '...' : ''),
+        scheduledFor: post.scheduledAt ? new Date(post.scheduledAt).toLocaleString() : 'Posted immediately',
+        status: post.status as "scheduled" | "published" | "failed",
+        engagement: {
+          likes: 0, // TODO: Get real engagement data
+          shares: 0,
+          comments: 0,
+          views: 0,
+        },
+      }));
+      
+      res.json({
+        totalAccounts: connectedAccounts.length,
+        scheduledPosts: scheduledPosts.length,
+        totalEngagement: platformStats.reduce((sum, platform) => sum + platform.followers, 0),
+        monthlyGrowth: 0, // TODO: Calculate real growth metrics
+        recentPosts: formattedRecentPosts,
+        platformStats: platformStats,
+      });
+    } catch (error) {
+      console.error("Error fetching dashboard stats:", error);
+      res.status(500).json({ error: "Failed to fetch dashboard statistics" });
     }
   });
 

@@ -53,12 +53,6 @@ function AuthenticatedApp() {
       <div className="flex h-screen w-full">
         <AppSidebar 
           currentPath={location}
-          connectedAccounts={{
-            linkedin: 2,
-            twitter: 1,
-            instagram: 0,
-            facebook: 1
-          }}
           tier="premium"
         />
         <div className="flex flex-col flex-1">

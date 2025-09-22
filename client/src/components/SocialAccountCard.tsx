@@ -55,14 +55,17 @@ export function SocialAccountCard({
   const Icon = config.icon;
 
   const handleConnect = () => {
-    setConnecting(true);
-    console.log(`Connecting ${platform} account...`);
-    
-    // Simulate connection process
-    setTimeout(() => {
-      setConnecting(false);
-      console.log(`${platform} account connected successfully`);
-    }, 2000);
+    if (platform === 'linkedin') {
+      // REAL LinkedIn OAuth integration
+      window.location.href = '/api/auth/linkedin';
+    } else {
+      // TODO: Implement other platforms (Twitter, Instagram, Facebook)
+      console.log(`${platform} integration coming soon...`);
+      // For now, show a message that this platform is coming soon
+      setTimeout(() => {
+        console.log(`${platform} integration will be available soon`);
+      }, 1000);
+    }
   };
 
   const handleDisconnect = () => {
