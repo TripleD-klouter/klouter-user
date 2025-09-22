@@ -4,15 +4,29 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { 
   insertUserSchema, 
+  insertTenantSchema,
+  insertTenantUserSchema,
   insertSocialAccountSchema, 
   insertPostSchema,
   updateUserSchema,
+  updateTenantSchema,
   updateSocialAccountSchema,
   updatePostSchema,
   TIER_LIMITS,
   socialPlatformEnum,
+  userRoleEnum,
   type SocialPlatform,
-  type BillingTier
+  type BillingTier,
+  type Tenant,
+  type User,
+  type SocialAccount,
+  type Post,
+  tenants,
+  users,
+  tenantUsers,
+  socialAccounts,
+  posts,
+  subscriptions
 } from "@shared/schema";
 import Stripe from 'stripe';
 import { 
@@ -22,6 +36,22 @@ import {
   authorizePostOwner
 } from './clerk-auth';
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
+import { 
+  generateLinkedInAuthUrl, 
+  exchangeCodeForToken, 
+  getLinkedInProfile, 
+  postToLinkedIn, 
+  encryptToken, 
+  decryptToken 
+} from './linkedinAuth';
+import { 
+  ObjectStorageService, 
+  ObjectNotFoundError 
+} from './objectStorage';
+import { ObjectPermission } from './objectAcl';
+import { db } from './db';
+import { eq, and, or } from 'drizzle-orm';
+import { z } from 'zod';
 // Direct Stripe integration approach (removed complex sync engine)
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
@@ -36,7 +66,221 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
+  // Object Storage endpoints for image uploads
+  // Protected file serving endpoint
+  app.get("/objects/:objectPath(*)", authenticateClerk, async (req, res) => {
+    const userId = req.user!.id;
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const objectFile = await objectStorageService.getObjectEntityFile(req.path);
+      const canAccess = await objectStorageService.canAccessObjectEntity({
+        objectFile,
+        userId: userId,
+        requestedPermission: ObjectPermission.READ,
+      });
+      if (!canAccess) {
+        return res.sendStatus(401);
+      }
+      objectStorageService.downloadObject(objectFile, res);
+    } catch (error) {
+      console.error("Error checking object access:", error);
+      if (error instanceof ObjectNotFoundError) {
+        return res.sendStatus(404);
+      }
+      return res.sendStatus(500);
+    }
+  });
+
+  // Get upload URL for images
+  app.post("/api/objects/upload", authenticateClerk, async (req, res) => {
+    try {
+      const objectStorageService = new ObjectStorageService();
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      res.json({ uploadURL });
+    } catch (error) {
+      console.error("Error getting upload URL:", error);
+      res.status(500).json({ error: "Failed to get upload URL" });
+    }
+  });
+
+  // Set ACL policy for uploaded images
+  app.put("/api/objects/media", authenticateClerk, async (req, res) => {
+    const { mediaURL } = req.body;
+    if (!mediaURL) {
+      return res.status(400).json({ error: "mediaURL is required" });
+    }
+
+    const userId = req.user!.id;
+    try {
+      const objectStorageService = new ObjectStorageService();
+      const objectPath = await objectStorageService.trySetObjectEntityAclPolicy(mediaURL, {
+        owner: userId,
+        visibility: "public", // Social media images should be public
+      });
+
+      res.status(200).json({ objectPath });
+    } catch (error) {
+      console.error("Error setting media ACL:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // LinkedIn OAuth Integration
+  app.get("/api/auth/linkedin", authenticateClerk, async (req, res) => {
+    try {
+      const { url, state } = generateLinkedInAuthUrl();
+      
+      // Store state in session for CSRF protection
+      req.session = req.session || {};
+      (req.session as any).linkedinState = state;
+      
+      res.json({ authUrl: url });
+    } catch (error) {
+      console.error("LinkedIn auth URL generation failed:", error);
+      res.status(500).json({ error: "Failed to generate LinkedIn auth URL" });
+    }
+  });
+
+  app.get("/api/auth/linkedin/callback", authenticateClerk, async (req, res) => {
+    const { code, state } = req.query as { code?: string; state?: string };
+    const sessionState = req.session ? (req.session as any).linkedinState : null;
+
+    // Validate state for CSRF protection
+    if (!state || !sessionState || state !== sessionState) {
+      return res.status(400).json({ error: "Invalid state parameter" });
+    }
+
+    if (!code) {
+      return res.status(400).json({ error: "Authorization code not provided" });
+    }
+
+    try {
+      // Exchange code for access token
+      const tokenData = await exchangeCodeForToken(code);
+      const profile = await getLinkedInProfile(tokenData.access_token);
+
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Encrypt and store the access token
+      const encryptedToken = encryptToken(tokenData.access_token);
+      const expiresAt = new Date(Date.now() + (tokenData.expires_in * 1000));
+
+      // Save or update LinkedIn account
+      const existingAccount = await db
+        .select()
+        .from(socialAccounts)
+        .where(and(
+          eq(socialAccounts.tenantId, tenantId),
+          eq(socialAccounts.platform, "linkedin"),
+          eq(socialAccounts.accountId, profile.sub)
+        ))
+        .limit(1);
+
+      if (existingAccount.length > 0) {
+        // Update existing account
+        await db
+          .update(socialAccounts)
+          .set({
+            accessToken: encryptedToken,
+            refreshToken: tokenData.refresh_token ? encryptToken(tokenData.refresh_token) : null,
+            expiresAt,
+            isConnected: true,
+            metadata: {
+              name: profile.name,
+              email: profile.email,
+              picture: profile.picture,
+            },
+            updatedAt: new Date(),
+          })
+          .where(eq(socialAccounts.id, existingAccount[0].id));
+      } else {
+        // Create new account
+        await db.insert(socialAccounts).values({
+          tenantId,
+          userId: req.user!.id,
+          platform: "linkedin",
+          accountName: profile.name,
+          accountId: profile.sub,
+          accessToken: encryptedToken,
+          refreshToken: tokenData.refresh_token ? encryptToken(tokenData.refresh_token) : null,
+          expiresAt,
+          metadata: {
+            name: profile.name,
+            email: profile.email,
+            picture: profile.picture,
+          },
+        });
+      }
+
+      // Redirect to success page or return success response
+      res.redirect(`${process.env.NODE_ENV === 'development' ? 'http://localhost:5000' : ''}/dashboard?linkedin_connected=true`);
+    } catch (error) {
+      console.error("LinkedIn OAuth callback error:", error);
+      res.status(500).json({ error: "LinkedIn authentication failed" });
+    }
+  });
+
   // Direct Stripe billing integration (secure, consolidated)
+
+  // Tenant Management Endpoints
+  app.post("/api/tenants", authenticateClerk, async (req, res) => {
+    try {
+      const tenantData = insertTenantSchema.parse(req.body);
+      
+      // Create tenant
+      const newTenants = await db.insert(tenants).values(tenantData).returning();
+      const newTenant = newTenants[0];
+      
+      // Make current user the owner of this tenant
+      await db.insert(tenantUsers).values({
+        tenantId: newTenant.id,
+        userId: req.user!.id,
+        role: "owner",
+      });
+      
+      // Update user's current tenant
+      await db
+        .update(users)
+        .set({ currentTenantId: newTenant.id })
+        .where(eq(users.id, req.user!.id));
+      
+      res.status(201).json(newTenant);
+    } catch (error) {
+      console.error("Error creating tenant:", error);
+      res.status(500).json({ error: "Failed to create tenant" });
+    }
+  });
+  
+  app.get("/api/tenants/current", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.json({ tenant: null });
+      }
+      
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, user[0].currentTenantId))
+        .limit(1);
+        
+      res.json({ tenant: tenant.length > 0 ? tenant[0] : null });
+    } catch (error) {
+      console.error("Error fetching current tenant:", error);
+      res.status(500).json({ error: "Failed to fetch current tenant" });
+    }
+  });
 
   app.get("/api/billing/subscription", authenticateClerk, async (req, res) => {
     try {
@@ -161,14 +405,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Social account management (protected routes)
-  app.get("/api/social-accounts/:userId", authenticateClerk, authorizeUser, async (req, res) => {
+  // Social account management (protected routes) - updated for multi-tenant
+  app.get("/api/social-accounts", authenticateClerk, async (req, res) => {
     try {
-      const { userId } = req.params;
-      const accounts = await storage.getSocialAccounts(userId);
-      const safeAccounts = createSafeSocialAccounts(accounts);
-      res.json({ accounts: safeAccounts });
+      // Get current user's tenant
+      const currentUser = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!currentUser.length || !currentUser[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenantId = currentUser[0].currentTenantId;
+      
+      // Get all social accounts for this tenant
+      const accounts = await db
+        .select({
+          id: socialAccounts.id,
+          platform: socialAccounts.platform,
+          accountName: socialAccounts.accountName,
+          accountId: socialAccounts.accountId,
+          isConnected: socialAccounts.isConnected,
+          metadata: socialAccounts.metadata,
+          createdAt: socialAccounts.createdAt,
+          updatedAt: socialAccounts.updatedAt,
+        })
+        .from(socialAccounts)
+        .where(eq(socialAccounts.tenantId, tenantId));
+      
+      res.json({ accounts });
     } catch (error) {
+      console.error("Database error:", error);
       res.status(500).json({ error: "Failed to fetch social accounts" });
     }
   });
@@ -235,6 +500,79 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Failed to delete social account" });
+    }
+  });
+
+  // LinkedIn Posting Endpoints - "Post Now" functionality
+  app.post("/api/social/linkedin/post", authenticateClerk, async (req, res) => {
+    const { content, accountId, mediaUrls } = req.body;
+    
+    if (!content || !accountId) {
+      return res.status(400).json({ error: "Content and accountId are required" });
+    }
+    
+    try {
+      // Get user's current tenant
+      const currentUser = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!currentUser.length || !currentUser[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenantId = currentUser[0].currentTenantId;
+      
+      // Find the LinkedIn account
+      const account = await db
+        .select()
+        .from(socialAccounts)
+        .where(and(
+          eq(socialAccounts.id, accountId),
+          eq(socialAccounts.tenantId, tenantId),
+          eq(socialAccounts.platform, "linkedin"),
+          eq(socialAccounts.isConnected, true)
+        ))
+        .limit(1);
+        
+      if (!account.length) {
+        return res.status(404).json({ error: "LinkedIn account not found or not connected" });
+      }
+      
+      // Decrypt the access token
+      const accessToken = decryptToken(account[0].accessToken!);
+      
+      // Post to LinkedIn
+      const result = await postToLinkedIn(accessToken, {
+        text: content,
+        personId: account[0].accountId,
+        mediaUrls: mediaUrls || [],
+      });
+      
+      // Save the post to database
+      const newPosts = await db.insert(posts).values({
+        tenantId,
+        userId: req.user!.id,
+        content,
+        mediaUrls: mediaUrls || [],
+        platforms: ["linkedin"],
+        socialAccountIds: [accountId],
+        status: "published",
+        publishedAt: new Date(),
+        postResults: {
+          linkedin: {
+            id: result.id,
+            url: result.url,
+            publishedAt: new Date().toISOString(),
+          }
+        }
+      }).returning();
+      
+      res.json({
+        success: true,
+        post: newPosts[0],
+        linkedin: result,
+      });
+    } catch (error) {
+      console.error("LinkedIn posting error:", error);
+      res.status(500).json({ error: "Failed to post to LinkedIn" });
     }
   });
 

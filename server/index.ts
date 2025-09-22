@@ -1,8 +1,22 @@
 import express, { type Request, Response, NextFunction } from "express";
+import session from "express-session";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
+
+// FIXED: Add secure session middleware for OAuth state management
+app.use(session({
+  secret: process.env.SESSION_SECRET || process.env.JWT_SECRET!,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    secure: process.env.NODE_ENV === 'production',
+    httpOnly: true,
+    maxAge: 1000 * 60 * 15, // 15 minutes for OAuth flow
+    sameSite: 'strict'
+  }
+}));
 
 // Skip JSON parsing for Stripe webhooks (needs raw body for signature verification)
 app.use((req, res, next) => {

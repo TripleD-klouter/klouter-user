@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, boolean, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -37,7 +37,10 @@ export const tenantUsers = pgTable("tenant_users", {
   joinedAt: timestamp("joined_at").default(sql`now()`),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
-});
+}, (table) => ({
+  // FIXED: Add unique constraint for tenant isolation
+  uniqueTenantUser: unique().on(table.tenantId, table.userId),
+}));
 
 // Users table - stores additional user data beyond Clerk  
 export const users = pgTable("users", {
