@@ -55,8 +55,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.username, username));
-    return user || undefined;
+    // This method is deprecated as we don't use usernames with Clerk
+    return undefined;
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
@@ -67,12 +67,7 @@ export class DatabaseStorage implements IStorage {
   async createUser(insertUser: InsertUser): Promise<User> {
     const [user] = await db
       .insert(users)
-      .values({
-        ...insertUser,
-        tier: "basic",
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
+      .values(insertUser)
       .returning();
     return user;
   }

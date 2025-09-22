@@ -69,13 +69,16 @@ export const subscriptions = pgTable("subscriptions", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
-// Insert schemas
+// Insert schemas  
 export const insertUserSchema = createInsertSchema(users).pick({
+  id: true,
   email: true,
   companyName: true,
   industry: true,
   companySize: true,
   description: true,
+}).extend({
+  id: z.string().optional(), // Make ID optional for insertions
 });
 
 export const insertSocialAccountSchema = createInsertSchema(socialAccounts).pick({

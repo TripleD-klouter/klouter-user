@@ -15,14 +15,11 @@ import {
 } from "@shared/schema";
 import Stripe from 'stripe';
 import { 
-  hashPassword, 
-  verifyPassword, 
-  generateToken, 
-  authenticateToken, 
+  authenticateClerk, 
   authorizeUser, 
   authorizeSocialAccountOwner,
   authorizePostOwner
-} from './auth';
+} from './clerk-auth';
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
@@ -30,66 +27,52 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // User authentication and management
-  app.post("/api/auth/register", async (req, res) => {
+  // User profile management (Clerk handles authentication)
+  app.get("/api/user/profile", authenticateClerk, async (req, res) => {
     try {
-      const userData = insertUserSchema.parse(req.body);
-      
-      // Check if user already exists
-      const existingUser = await storage.getUserByEmail(userData.email);
-      if (existingUser) {
-        return res.status(400).json({ error: "User already exists with this email" });
+      const user = await storage.getUser(req.user!.id);
+      if (!user) {
+        return res.status(404).json({ error: "User profile not found" });
       }
-
-      // Hash password before storing
-      const hashedPassword = await hashPassword(userData.password);
-      const user = await storage.createUser({ ...userData, password: hashedPassword });
-      
-      // Generate JWT token
-      const token = generateToken({ 
-        id: user.id, 
-        username: user.username, 
-        email: user.email, 
-        tier: user.tier 
-      });
-
-      res.json({ 
-        user: { id: user.id, username: user.username, email: user.email, tier: user.tier },
-        token 
-      });
+      res.json({ user: {
+        id: user.id,
+        email: user.email,
+        companyName: user.companyName,
+        industry: user.industry,
+        companySize: user.companySize,
+        description: user.description,
+        tier: user.tier
+      } });
     } catch (error) {
-      res.status(400).json({ error: "Invalid user data" });
+      res.status(500).json({ error: "Failed to fetch user profile" });
     }
   });
 
-  app.post("/api/auth/login", async (req, res) => {
+  app.put("/api/user/profile", authenticateClerk, async (req, res) => {
     try {
-      const { email, password } = req.body;
-      const user = await storage.getUserByEmail(email);
+      const updates = updateUserSchema.parse(req.body);
+      const user = await storage.updateUser(req.user!.id, updates);
       
-      if (!user || !(await verifyPassword(password, user.password))) {
-        return res.status(401).json({ error: "Invalid credentials" });
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
       }
 
-      // Generate JWT token
-      const token = generateToken({ 
-        id: user.id, 
-        username: user.username, 
-        email: user.email, 
-        tier: user.tier 
-      });
-
-      res.json({ 
-        user: { id: user.id, username: user.username, email: user.email, tier: user.tier },
-        token 
-      });
+      res.json({ user: {
+        id: user.id,
+        email: user.email,
+        companyName: user.companyName,
+        industry: user.industry,
+        companySize: user.companySize,
+        description: user.description,
+        tier: user.tier
+      } });
     } catch (error) {
-      res.status(500).json({ error: "Login failed" });
+      res.status(400).json({ error: "Failed to update profile" });
     }
   });
 
   // Social account management (protected routes)
-  app.get("/api/social-accounts/:userId", authenticateToken, authorizeUser, async (req, res) => {
+  app.get("/api/social-accounts/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
       const accounts = await storage.getSocialAccounts(userId);
@@ -100,7 +83,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/social-accounts", authenticateToken, async (req, res) => {
+  app.post("/api/social-accounts", authenticateClerk, async (req, res) => {
     try {
       const accountData = insertSocialAccountSchema.parse(req.body);
       const userId = req.user?.id; // Use authenticated user's ID
@@ -133,7 +116,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/social-accounts/:id", authenticateToken, authorizeSocialAccountOwner, async (req, res) => {
+  app.put("/api/social-accounts/:id", authenticateClerk, authorizeSocialAccountOwner, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = updateSocialAccountSchema.parse(req.body);
@@ -150,7 +133,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/social-accounts/:id", authenticateToken, authorizeSocialAccountOwner, async (req, res) => {
+  app.delete("/api/social-accounts/:id", authenticateClerk, authorizeSocialAccountOwner, async (req, res) => {
     try {
       const { id } = req.params;
       const success = await storage.deleteSocialAccount(id);
@@ -166,7 +149,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Post management
-  app.get("/api/posts/:userId", authenticateToken, authorizeUser, async (req, res) => {
+  app.get("/api/posts/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
       const posts = await storage.getPosts(userId);
@@ -176,7 +159,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/posts/:userId/scheduled", authenticateToken, authorizeUser, async (req, res) => {
+  app.get("/api/posts/:userId/scheduled", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
       const posts = await storage.getScheduledPosts(userId);
@@ -186,7 +169,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/posts", authenticateToken, async (req, res) => {
+  app.post("/api/posts", authenticateClerk, async (req, res) => {
     try {
       const postData = insertPostSchema.parse(req.body);
       const userId = req.user?.id; // Use authenticated user's ID
@@ -217,7 +200,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/posts/:id", authenticateToken, authorizePostOwner, async (req, res) => {
+  app.put("/api/posts/:id", authenticateClerk, authorizePostOwner, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = updatePostSchema.parse(req.body);
@@ -233,7 +216,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/posts/:id", authenticateToken, authorizePostOwner, async (req, res) => {
+  app.delete("/api/posts/:id", authenticateClerk, authorizePostOwner, async (req, res) => {
     try {
       const { id } = req.params;
       const success = await storage.deletePost(id);
@@ -249,7 +232,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Billing and subscription management
-  app.post("/api/billing/create-checkout-session", authenticateToken, async (req, res) => {
+  app.post("/api/billing/create-checkout-session", authenticateClerk, async (req, res) => {
     try {
       const { tier, priceId } = req.body;
       const userId = req.user?.id; // Use authenticated user's ID
@@ -299,7 +282,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/billing/subscription/:userId", authenticateToken, authorizeUser, async (req, res) => {
+  app.get("/api/billing/subscription/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
       const subscription = await storage.getSubscription(userId);
@@ -310,7 +293,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Analytics endpoints
-  app.get("/api/analytics/dashboard/:userId", authenticateToken, authorizeUser, async (req, res) => {
+  app.get("/api/analytics/dashboard/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
       
@@ -352,7 +335,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // User profile and onboarding
-  app.put("/api/users/:id/onboarding", authenticateToken, async (req, res) => {
+  app.put("/api/users/:id/onboarding", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       
@@ -379,7 +362,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/users/:id", authenticateToken, async (req, res) => {
+  app.get("/api/users/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       
@@ -393,8 +376,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "User not found" });
       }
 
-      // Don't send password in response
-      const { password, ...safeUser } = user;
+      // Send safe user response (Clerk handles passwords)
+      const safeUser = {
+        id: user.id,
+        email: user.email,
+        companyName: user.companyName,
+        industry: user.industry,
+        companySize: user.companySize,
+        description: user.description,
+        tier: user.tier
+      };
       res.json({ user: safeUser });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch user" });
