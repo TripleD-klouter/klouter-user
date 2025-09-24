@@ -699,7 +699,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // LinkedIn Posting Endpoints - "Post Now" functionality
-  app.post("/api/social/linkedin/post", authenticateClerk, authorizeUser(['admin', 'publisher']), async (req, res) => {
+  app.post("/api/social/linkedin/post", authenticateClerk, async (req, res) => {
     const { content, accountId, mediaUrls } = req.body;
     
     if (!content || !accountId) {
