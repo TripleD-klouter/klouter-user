@@ -66,7 +66,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Object Storage endpoints for image uploads
   // Protected file serving endpoint
-  app.get("/objects/:objectPath(*)", authenticateClerk, async (req, res) => {
+  app.use("/objects", authenticateClerk, async (req, res) => {
     const userId = req.user!.id;
     const objectStorageService = new ObjectStorageService();
     try {
@@ -363,43 +363,101 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // User profile management (Clerk handles authentication)
   app.get("/api/user/profile", authenticateClerk, async (req, res) => {
     try {
-      const user = await storage.getUser(req.user!.id);
-      if (!user) {
+      // Get user data
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length) {
         return res.status(404).json({ error: "User profile not found" });
       }
+      
+      const userData = user[0];
+      
+      // Get tenant data if user has a current tenant
+      let tenantData = null;
+      if (userData.currentTenantId) {
+        const tenant = await db.select().from(tenants).where(eq(tenants.id, userData.currentTenantId)).limit(1);
+        if (tenant.length > 0) {
+          tenantData = tenant[0];
+        }
+      }
+      
       res.json({ user: {
-        id: user.id,
-        email: user.email,
-        companyName: user.companyName,
-        industry: user.industry,
-        companySize: user.companySize,
-        description: user.description,
-        tier: user.tier
+        id: userData.id,
+        email: userData.email,
+        firstName: userData.firstName,
+        lastName: userData.lastName,
+        avatarUrl: userData.avatarUrl,
+        companyName: tenantData?.name || null,
+        industry: tenantData?.industry || null,
+        companySize: tenantData?.companySize || null,
+        description: tenantData?.description || null,
+        tier: tenantData?.tier || 'basic'
       } });
     } catch (error) {
+      console.error("Error fetching user profile:", error);
       res.status(500).json({ error: "Failed to fetch user profile" });
     }
   });
 
   app.put("/api/user/profile", authenticateClerk, async (req, res) => {
     try {
-      const updates = updateUserSchema.parse(req.body);
-      const user = await storage.updateUser(req.user!.id, updates);
+      const updates = req.body;
       
-      if (!user) {
+      // Get current user and tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length) {
         return res.status(404).json({ error: "User not found" });
       }
+      
+      const userData = user[0];
+      
+      // Update user fields if provided
+      const userUpdates: any = {};
+      if (updates.firstName !== undefined) userUpdates.firstName = updates.firstName;
+      if (updates.lastName !== undefined) userUpdates.lastName = updates.lastName;
+      if (updates.email !== undefined) userUpdates.email = updates.email;
+      
+      if (Object.keys(userUpdates).length > 0) {
+        await db.update(users).set({ ...userUpdates, updatedAt: new Date() }).where(eq(users.id, req.user!.id));
+      }
+      
+      // Update tenant fields if provided and user has a current tenant
+      let tenantData = null;
+      if (userData.currentTenantId) {
+        const tenantUpdates: any = {};
+        if (updates.companyName !== undefined) tenantUpdates.name = updates.companyName;
+        if (updates.industry !== undefined) tenantUpdates.industry = updates.industry;
+        if (updates.companySize !== undefined) tenantUpdates.companySize = updates.companySize;
+        if (updates.description !== undefined) tenantUpdates.description = updates.description;
+        
+        if (Object.keys(tenantUpdates).length > 0) {
+          await db.update(tenants).set({ ...tenantUpdates, updatedAt: new Date() }).where(eq(tenants.id, userData.currentTenantId));
+        }
+        
+        // Get updated tenant data
+        const tenant = await db.select().from(tenants).where(eq(tenants.id, userData.currentTenantId)).limit(1);
+        if (tenant.length > 0) {
+          tenantData = tenant[0];
+        }
+      }
+      
+      // Get updated user data
+      const updatedUser = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      const finalUserData = updatedUser[0];
 
       res.json({ user: {
-        id: user.id,
-        email: user.email,
-        companyName: user.companyName,
-        industry: user.industry,
-        companySize: user.companySize,
-        description: user.description,
-        tier: user.tier
+        id: finalUserData.id,
+        email: finalUserData.email,
+        firstName: finalUserData.firstName,
+        lastName: finalUserData.lastName,
+        avatarUrl: finalUserData.avatarUrl,
+        companyName: tenantData?.name || null,
+        industry: tenantData?.industry || null,
+        companySize: tenantData?.companySize || null,
+        description: tenantData?.description || null,
+        tier: tenantData?.tier || 'basic'
       } });
     } catch (error) {
+      console.error("Error updating profile:", error);
       res.status(400).json({ error: "Failed to update profile" });
     }
   });
@@ -446,14 +504,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ error: "Authentication required" });
       }
 
-      // Check tier limits
-      const user = await storage.getUser(userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
+      // Get user's tenant for tier limits (already fixed above)
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, user[0].currentTenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
       }
 
-      const existingAccounts = await storage.getSocialAccountsByPlatform(userId, accountData.platform as SocialPlatform);
-      const tierLimits = TIER_LIMITS[user.tier as BillingTier];
+      const existingAccounts = await db.select().from(socialAccounts)
+        .where(and(eq(socialAccounts.tenantId, user[0].currentTenantId), eq(socialAccounts.platform, accountData.platform)));
+      const tierLimits = TIER_LIMITS[tenant[0].tier as BillingTier];
       const platformLimit = tierLimits[accountData.platform as SocialPlatform];
 
       if (platformLimit !== -1 && existingAccounts.length >= platformLimit) {
@@ -462,7 +526,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const account = await storage.createSocialAccount({ ...accountData, userId });
+      // Create social account with tenant context
+      const newAccount = await db.insert(socialAccounts).values({
+        tenantId: user[0].currentTenantId,
+        userId,
+        platform: accountData.platform,
+        accountName: accountData.accountName,
+        accountId: accountData.accountId,
+        accessToken: accountData.accessToken,
+        refreshToken: accountData.refreshToken,
+        metadata: accountData.metadata,
+      }).returning();
+      
+      const account = newAccount[0];
       const safeAccount = createSafeSocialAccount(account);
       res.json({ account: safeAccount });
     } catch (error) {
@@ -590,7 +666,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const formattedRecentPosts = recentPosts.map(post => ({
         platform: post.platforms[0] as "linkedin" | "twitter" | "instagram" | "facebook",
         content: post.content.slice(0, 100) + (post.content.length > 100 ? '...' : ''),
-        scheduledFor: post.scheduledAt ? new Date(post.scheduledAt).toLocaleString() : 'Posted immediately',
+        scheduledFor: post.scheduledFor ? new Date(post.scheduledFor).toLocaleString() : 'Posted immediately',
         status: post.status as "scheduled" | "published" | "failed",
         engagement: {
           likes: 0, // TODO: Get real engagement data
@@ -717,14 +793,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ error: "Authentication required" });
       }
 
-      // Check tier limits for posts
-      const user = await storage.getUser(userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
+      // Check tier limits for posts - get tenant tier
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, user[0].currentTenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
       }
 
-      const existingPosts = await storage.getPosts(userId);
-      const tierLimits = TIER_LIMITS[user.tier as BillingTier];
+      const existingPosts = await db.select().from(posts).where(eq(posts.tenantId, user[0].currentTenantId));
+      const tierLimits = TIER_LIMITS[tenant[0].tier as BillingTier];
 
       if (tierLimits.maxPosts !== -1 && existingPosts.length >= tierLimits.maxPosts) {
         return res.status(400).json({ 
@@ -791,20 +872,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Invalid tier or price combination" });
       }
       
-      const user = await storage.getUser(userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
+      // Get user and tenant for billing
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "User must be associated with a tenant" });
       }
+      
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, user[0].currentTenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      const userData = user[0];
+      const tenantData = tenant[0];
 
-      // Create or retrieve Stripe customer
-      let customerId = user.stripeCustomerId;
+      // Create or retrieve Stripe customer (tenant-level)
+      let customerId = tenantData.stripeCustomerId;
       if (!customerId) {
         const customer = await stripe.customers.create({
-          email: user.email,
-          metadata: { userId: user.id },
+          email: userData.email,
+          name: tenantData.name,
+          metadata: { 
+            userId: userData.id,
+            tenantId: tenantData.id 
+          },
         });
         customerId = customer.id;
-        await storage.updateUser(userId, { stripeCustomerId: customerId });
+        await db.update(tenants).set({ stripeCustomerId: customerId, updatedAt: new Date() }).where(eq(tenants.id, tenantData.id));
       }
 
       // Create checkout session
@@ -894,18 +988,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const { companyName, industry, companySize, description } = req.body;
       
-      const user = await storage.updateUser(id, {
-        companyName,
-        industry,
-        companySize,
-        description,
-      });
-
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
+      // Get user and tenant for updating company info
+      const user = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "User must be associated with a tenant" });
       }
+      
+      // Update tenant with company information
+      const tenantUpdates: any = {};
+      if (companyName !== undefined) tenantUpdates.name = companyName;
+      if (industry !== undefined) tenantUpdates.industry = industry;
+      if (companySize !== undefined) tenantUpdates.companySize = companySize;
+      if (description !== undefined) tenantUpdates.description = description;
+      
+      if (Object.keys(tenantUpdates).length > 0) {
+        await db.update(tenants).set({ ...tenantUpdates, updatedAt: new Date() })
+          .where(eq(tenants.id, user[0].currentTenantId));
+      }
+      
+      // Get updated user and tenant data
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, user[0].currentTenantId)).limit(1);
+      const tenantData = tenant.length > 0 ? tenant[0] : null;
+      
+      const responseUser = {
+        id: user[0].id,
+        email: user[0].email,
+        firstName: user[0].firstName,
+        lastName: user[0].lastName,
+        companyName: tenantData?.name || null,
+        industry: tenantData?.industry || null,
+        companySize: tenantData?.companySize || null,
+        description: tenantData?.description || null,
+        tier: tenantData?.tier || 'basic'
+      };
 
-      res.json({ user });
+      res.json({ user: responseUser });
     } catch (error) {
       res.status(500).json({ error: "Failed to update user profile" });
     }
@@ -919,21 +1036,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (req.user?.id !== id) {
         return res.status(403).json({ error: "Access denied - insufficient permissions" });
       }
-      const user = await storage.getUser(id);
-      
-      if (!user) {
+      // Get user and tenant data
+      const user = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!user.length) {
         return res.status(404).json({ error: "User not found" });
+      }
+      
+      const userData = user[0];
+      
+      // Get tenant data if user has a current tenant
+      let tenantData = null;
+      if (userData.currentTenantId) {
+        const tenant = await db.select().from(tenants).where(eq(tenants.id, userData.currentTenantId)).limit(1);
+        if (tenant.length > 0) {
+          tenantData = tenant[0];
+        }
       }
 
       // Send safe user response (Clerk handles passwords)
       const safeUser = {
-        id: user.id,
-        email: user.email,
-        companyName: user.companyName,
-        industry: user.industry,
-        companySize: user.companySize,
-        description: user.description,
-        tier: user.tier
+        id: userData.id,
+        email: userData.email,
+        firstName: userData.firstName,
+        lastName: userData.lastName,
+        companyName: tenantData?.name || null,
+        industry: tenantData?.industry || null,
+        companySize: tenantData?.companySize || null,
+        description: tenantData?.description || null,
+        tier: tenantData?.tier || 'basic'
       };
       res.json({ user: safeUser });
     } catch (error) {
