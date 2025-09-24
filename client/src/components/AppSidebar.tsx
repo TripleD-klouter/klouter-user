@@ -24,6 +24,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@clerk/clerk-react";
+import { useLocation } from "wouter";
 
 interface AppSidebarProps {
   currentPath?: string;
@@ -52,6 +53,7 @@ const socialPlatforms = [
 
 export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
   const { user } = useUser();
+  const [, setLocation] = useLocation();
   
   // Fetch real social accounts for sidebar counts
   const { data: accountsData } = useQuery<{accounts: Array<{platform: string, isConnected: boolean}>}>({
@@ -76,11 +78,11 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
   }
   
   const handleNavClick = (url: string) => {
-    console.log(`Navigating to ${url}`);
+    setLocation(url);
   };
 
   const handleSocialPlatformClick = (platform: string) => {
-    console.log(`Managing ${platform} accounts`);
+    setLocation(`/accounts/${platform}`);
   };
 
   return (

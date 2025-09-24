@@ -8,6 +8,11 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import Dashboard from "@/pages/Dashboard";
 import Compose from "@/pages/Compose";
+import Calendar from "@/pages/Calendar";
+import Analytics from "@/pages/Analytics";
+import Team from "@/pages/Team";
+import Settings from "@/pages/Settings";
+import SocialAccounts from "@/pages/SocialAccounts";
 import Billing from "@/pages/Billing";
 import Onboarding from "@/pages/Onboarding";
 import NotFound from "@/pages/not-found";
@@ -20,6 +25,11 @@ function Router() {
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/compose" component={Compose} />
+      <Route path="/calendar" component={Calendar} />
+      <Route path="/analytics" component={Analytics} />
+      <Route path="/team" component={Team} />
+      <Route path="/settings" component={Settings} />
+      <Route path="/accounts/:platform" component={SocialAccounts} />
       <Route path="/billing" component={Billing} />
       <Route path="/onboarding" component={Onboarding} />
       <Route component={NotFound} />

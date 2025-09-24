@@ -1,0 +1,253 @@
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Linkedin, Twitter, Instagram, Facebook, Plus, ExternalLink, AlertCircle } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useParams } from "wouter";
+
+const platformConfig = {
+  linkedin: {
+    icon: Linkedin,
+    name: "LinkedIn",
+    color: "text-blue-600",
+    description: "Professional networking and business content",
+    available: true,
+    authUrl: "/api/auth/linkedin"
+  },
+  twitter: {
+    icon: Twitter,
+    name: "X (Twitter)",
+    color: "text-gray-800 dark:text-gray-200",
+    description: "Real-time updates and conversations",
+    available: false,
+    authUrl: null
+  },
+  instagram: {
+    icon: Instagram,
+    name: "Instagram",
+    color: "text-pink-600",
+    description: "Visual content and stories",
+    available: false,
+    authUrl: null
+  },
+  facebook: {
+    icon: Facebook,
+    name: "Facebook",
+    color: "text-blue-700",
+    description: "Social networking and community engagement",
+    available: false,
+    authUrl: null
+  }
+};
+
+export default function SocialAccounts() {
+  const params = useParams<{ platform: string }>();
+  const platform = params.platform as keyof typeof platformConfig;
+  
+  if (!platform || !platformConfig[platform]) {
+    return (
+      <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
+        <div className="text-center">
+          <h2 className="text-2xl font-bold">Platform Not Found</h2>
+          <p className="text-muted-foreground">The requested social platform was not found.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const config = platformConfig[platform];
+  const IconComponent = config.icon;
+
+  // Fetch accounts for this platform
+  const { data: accountsData, isLoading } = useQuery<{accounts: any[]}>({
+    queryKey: ['/api/social/accounts', platform],
+    enabled: config.available
+  });
+
+  const accounts = accountsData?.accounts?.filter((account: any) => account.platform === platform) || [];
+
+  const handleConnectAccount = () => {
+    if (config.authUrl) {
+      window.location.href = config.authUrl;
+    }
+  };
+
+  return (
+    <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
+      <div className="flex items-center justify-between space-y-2">
+        <div>
+          <h2 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+            <IconComponent className={`h-8 w-8 ${config.color}`} />
+            {config.name} Accounts
+          </h2>
+          <p className="text-muted-foreground">
+            {config.description}
+          </p>
+        </div>
+        {config.available && (
+          <div className="flex items-center space-x-2">
+            <Button 
+              onClick={handleConnectAccount}
+              data-testid={`button-add-${platform}-account`}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Add {config.name} Account
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Connected Accounts</CardTitle>
+            <IconComponent className={`h-4 w-4 ${config.color}`} />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{accounts.length}</div>
+            <p className="text-xs text-muted-foreground">
+              {config.name} profiles connected
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Status</CardTitle>
+            <Badge variant={config.available ? "default" : "secondary"}>
+              {config.available ? "Available" : "Coming Soon"}
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {config.available ? accounts.filter((acc: any) => acc.isConnected).length : "N/A"}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {config.available ? "Active connections" : "Not yet supported"}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Integration</CardTitle>
+            <IconComponent className={`h-4 w-4 ${config.color}`} />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {config.available ? "Ready" : "Pending"}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Platform integration status
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Features</CardTitle>
+            <IconComponent className={`h-4 w-4 ${config.color}`} />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {config.available ? "Full" : "None"}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Available functionality
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4">
+        {config.available ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Your {config.name} Accounts</CardTitle>
+              <CardDescription>
+                Manage your connected {config.name} profiles and permissions
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <div className="animate-pulse">Loading accounts...</div>
+                </div>
+              ) : accounts.length > 0 ? (
+                <div className="space-y-4">
+                  {accounts.map((account: any) => (
+                    <div 
+                      key={account.id} 
+                      className="flex items-center justify-between p-4 border rounded-lg"
+                      data-testid={`${platform}-account-${account.id}`}
+                    >
+                      <div className="flex items-center space-x-4">
+                        <IconComponent className={`h-8 w-8 ${config.color}`} />
+                        <div>
+                          <h4 className="text-sm font-medium">{account.displayName}</h4>
+                          <p className="text-sm text-muted-foreground">@{account.username}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Badge variant={account.isConnected ? "default" : "destructive"}>
+                          {account.isConnected ? "Connected" : "Disconnected"}
+                        </Badge>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => window.open(`https://${platform}.com/`, '_blank')}
+                          data-testid={`button-view-profile-${account.id}`}
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-8 text-muted-foreground">
+                  <IconComponent className={`mx-auto h-12 w-12 ${config.color} mb-4`} />
+                  <h3 className="text-lg font-medium mb-2">No {config.name} Accounts Connected</h3>
+                  <p className="text-sm mb-4">
+                    Connect your {config.name} profile to start posting and managing your content.
+                  </p>
+                  <Button 
+                    onClick={handleConnectAccount}
+                    data-testid={`button-connect-first-${platform}`}
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Connect Your {config.name} Profile
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <AlertCircle className="h-5 w-5 text-orange-600" />
+                {config.name} Integration Coming Soon
+              </CardTitle>
+              <CardDescription>
+                We're working on bringing {config.name} integration to the platform
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="text-center py-8 text-muted-foreground">
+                <IconComponent className={`mx-auto h-12 w-12 ${config.color} mb-4`} />
+                <h3 className="text-lg font-medium mb-2">{config.name} Integration In Development</h3>
+                <p className="text-sm mb-4">
+                  Stay tuned for updates on {config.name} integration. We'll notify you when it's ready!
+                </p>
+                <Badge variant="outline" className="text-orange-600">
+                  Coming Soon
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
