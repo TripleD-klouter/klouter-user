@@ -40,7 +40,9 @@ import {
   getLinkedInProfile, 
   postToLinkedIn, 
   encryptToken, 
-  decryptToken 
+  decryptToken,
+  refreshLinkedInToken,
+  isTokenExpired
 } from './linkedinAuth';
 import { 
   ObjectStorageService, 
@@ -697,7 +699,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // LinkedIn Posting Endpoints - "Post Now" functionality
-  app.post("/api/social/linkedin/post", authenticateClerk, async (req, res) => {
+  app.post("/api/social/linkedin/post", authenticateClerk, authorizeUser(['admin', 'publisher']), async (req, res) => {
     const { content, accountId, mediaUrls } = req.body;
     
     if (!content || !accountId) {
@@ -729,13 +731,48 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "LinkedIn account not found or not connected" });
       }
       
-      // Decrypt the access token
-      const accessToken = decryptToken(account[0].accessToken!);
+      // Decrypt the access token and check if it needs refresh
+      let accessToken = decryptToken(account[0].accessToken!);
+      let currentAccount = account[0];
       
-      // Post to LinkedIn
+      // CRITICAL: Auto-refresh token if expired or expiring soon
+      if (currentAccount.expiresAt && isTokenExpired(currentAccount.expiresAt)) {
+        if (!currentAccount.refreshToken) {
+          return res.status(401).json({ error: "Access token expired and no refresh token available. Please reconnect your LinkedIn account." });
+        }
+        
+        try {
+          console.log(`LinkedIn token expired for account ${currentAccount.accountId}, refreshing...`);
+          const decryptedRefreshToken = decryptToken(currentAccount.refreshToken);
+          const newTokenData = await refreshLinkedInToken(decryptedRefreshToken);
+          
+          // Encrypt and update the tokens
+          const newEncryptedAccessToken = encryptToken(newTokenData.access_token);
+          const newEncryptedRefreshToken = newTokenData.refresh_token ? encryptToken(newTokenData.refresh_token) : currentAccount.refreshToken;
+          const newExpiresAt = new Date(Date.now() + (newTokenData.expires_in * 1000));
+          
+          // Update tokens in database
+          await db
+            .update(socialAccounts)
+            .set({
+              accessToken: newEncryptedAccessToken,
+              refreshToken: newEncryptedRefreshToken,
+              expiresAt: newExpiresAt,
+            })
+            .where(eq(socialAccounts.id, currentAccount.id));
+          
+          accessToken = newTokenData.access_token;
+          console.log(`LinkedIn token refreshed successfully for account ${currentAccount.accountId}`);
+        } catch (refreshError) {
+          console.error(`LinkedIn token refresh failed for account ${currentAccount.accountId}:`, refreshError);
+          return res.status(401).json({ error: "Failed to refresh LinkedIn access token. Please reconnect your LinkedIn account." });
+        }
+      }
+      
+      // Post to LinkedIn with current/refreshed token
       const result = await postToLinkedIn(accessToken, {
         text: content,
-        personId: account[0].accountId,
+        personId: currentAccount.accountId,
         mediaUrls: mediaUrls || [],
       });
       

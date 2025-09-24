@@ -10,10 +10,12 @@ import jwt from 'jsonwebtoken';
 export const LINKEDIN_CONFIG = {
   clientId: process.env.LINKEDIN_CLIENT_ID!,
   clientSecret: process.env.LINKEDIN_CLIENT_SECRET!,
-  redirectUri: process.env.NODE_ENV === 'development' 
-    ? 'http://localhost:5000/api/auth/linkedin/callback'
-    : 'https://your-domain.replit.app/api/auth/linkedin/callback',
-  scopes: ['openid', 'profile', 'w_member_social'], // Required scopes for posting
+  redirectUri: process.env.LINKEDIN_REDIRECT_URI || (
+    process.env.NODE_ENV === 'development' 
+      ? 'http://localhost:5000/api/auth/linkedin/callback'
+      : `https://${process.env.REPL_SLUG || 'your-app'}.${process.env.REPLIT_DEV_DOMAIN || 'replit.app'}/api/auth/linkedin/callback`
+  ),
+  scopes: ['openid', 'profile', 'w_member_social', 'offline_access'], // CRITICAL: offline_access needed for refresh tokens
   authUrl: 'https://www.linkedin.com/oauth/v2/authorization',
   tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
   profileUrl: 'https://api.linkedin.com/v2/userinfo',
@@ -207,6 +209,40 @@ function isValidUrl(string: string): boolean {
   } catch {
     return false;
   }
+}
+
+// CRITICAL: Refresh LinkedIn access token using refresh_token
+export async function refreshLinkedInToken(refreshToken: string): Promise<{
+  access_token: string;
+  expires_in: number;
+  refresh_token?: string;
+}> {
+  const response = await fetch(LINKEDIN_CONFIG.tokenUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: LINKEDIN_CONFIG.clientId,
+      client_secret: LINKEDIN_CONFIG.clientSecret,
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(`LinkedIn token refresh failed: ${error}`);
+  }
+
+  return response.json();
+}
+
+// Check if access token is expired or will expire soon (within 5 minutes)
+export function isTokenExpired(expiresAt: Date): boolean {
+  const now = new Date();
+  const fiveMinutesFromNow = new Date(now.getTime() + 5 * 60 * 1000);
+  return expiresAt <= fiveMinutesFromNow;
 }
 
 // LinkedIn API rate limiting helper
