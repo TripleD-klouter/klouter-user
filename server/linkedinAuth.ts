@@ -11,9 +11,10 @@ export const LINKEDIN_CONFIG = {
   clientId: process.env.LINKEDIN_CLIENT_ID!,
   clientSecret: process.env.LINKEDIN_CLIENT_SECRET!,
   redirectUri: process.env.LINKEDIN_REDIRECT_URI || (
-    process.env.NODE_ENV === 'development' 
-      ? 'http://localhost:5000/api/auth/linkedin/callback'
-      : 'https://724be573-fe89-40dc-bcc7-f8309fdd65f7-00-35rancrjs0io0.kirk.replit.dev/api/auth/linkedin/callback'
+    // Check if we're on Replit by looking for Replit-specific environment variables
+    (process.env.REPLIT_DEV_DOMAIN || process.env.REPL_SLUG)
+      ? 'https://724be573-fe89-40dc-bcc7-f8309fdd65f7-00-35rancrjs0io0.kirk.replit.dev/api/auth/linkedin/callback'
+      : 'http://localhost:5000/api/auth/linkedin/callback'
   ),
   scopes: ['openid', 'profile', 'w_member_social', 'email'], // Updated to match LinkedIn API requirements
   authUrl: 'https://www.linkedin.com/oauth/v2/authorization',
