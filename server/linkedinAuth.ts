@@ -13,9 +13,9 @@ export const LINKEDIN_CONFIG = {
   redirectUri: process.env.LINKEDIN_REDIRECT_URI || (
     process.env.NODE_ENV === 'development' 
       ? 'http://localhost:5000/api/auth/linkedin/callback'
-      : `https://${process.env.REPL_SLUG || 'your-app'}.${process.env.REPLIT_DEV_DOMAIN || 'replit.app'}/api/auth/linkedin/callback`
+      : 'https://724be573-fe89-40dc-bcc7-f8309fdd65f7-00-35rancrjs0io0.kirk.replit.dev/api/auth/linkedin/callback'
   ),
-  scopes: ['openid', 'profile', 'w_member_social', 'offline_access'], // CRITICAL: offline_access needed for refresh tokens
+  scopes: ['openid', 'profile', 'w_member_social', 'email'], // Updated to match LinkedIn API requirements
   authUrl: 'https://www.linkedin.com/oauth/v2/authorization',
   tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
   profileUrl: 'https://api.linkedin.com/v2/userinfo',
