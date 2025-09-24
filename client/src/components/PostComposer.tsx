@@ -6,6 +6,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Calendar, Clock, Image as ImageIcon, Send } from "lucide-react";
 import { Linkedin, Twitter, Instagram, Facebook } from "lucide-react";
 import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface PostComposerProps {
   connectedAccounts: Array<{
@@ -29,6 +32,18 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
   );
   const [scheduledTime, setScheduledTime] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
+  // Fetch connected social accounts with account IDs
+  const { data: socialAccountsData } = useQuery<{
+    accounts: Array<{
+      id: string;
+      platform: "linkedin" | "twitter" | "instagram" | "facebook";
+      accountName: string;
+      isConnected: boolean;
+    }>;
+  }>({ queryKey: ['/api/social/accounts'] });
 
   const handleAccountToggle = (platform: string) => {
     setSelectedAccounts(prev =>
@@ -39,13 +54,59 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
     console.log(`Toggled ${platform} account selection`);
   };
 
-  const handlePostNow = () => {
-    console.log("Posting now to:", selectedAccounts);
-    console.log("Post content:", postText);
-    // Simulate API call to Core service
-    setTimeout(() => {
-      console.log("Post published successfully");
-    }, 1000);
+  // LinkedIn posting mutation
+  const postToLinkedInMutation = useMutation({
+    mutationFn: async ({ content, accountId }: { content: string; accountId: string }) => {
+      const response = await apiRequest('POST', '/api/social/linkedin/post', { content, accountId });
+      return response.json();
+    },
+    onSuccess: (data) => {
+      toast({ title: "Success!", description: "Post published to LinkedIn successfully" });
+      queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/analytics'] });
+      setPostText(""); // Clear form on success
+    },
+    onError: (error: any) => {
+      toast({ 
+        variant: "destructive",
+        title: "Posting Failed", 
+        description: error.message || "Failed to publish post to LinkedIn" 
+      });
+    }
+  });
+
+  const handlePostNow = async () => {
+    if (!postText.trim()) {
+      toast({ variant: "destructive", title: "Error", description: "Post content cannot be empty" });
+      return;
+    }
+    
+    // Get LinkedIn accounts that are selected and connected
+    const linkedinAccounts = socialAccountsData?.accounts?.filter(
+      acc => acc.platform === "linkedin" && acc.isConnected && selectedAccounts.includes("linkedin")
+    ) || [];
+    
+    if (linkedinAccounts.length === 0 && selectedAccounts.includes("linkedin")) {
+      toast({ variant: "destructive", title: "Error", description: "No connected LinkedIn accounts found" });
+      return;
+    }
+    
+    // For now, post to the first LinkedIn account (later we can support multiple)
+    if (selectedAccounts.includes("linkedin") && linkedinAccounts.length > 0) {
+      await postToLinkedInMutation.mutateAsync({
+        content: postText,
+        accountId: linkedinAccounts[0].id
+      });
+    }
+    
+    // TODO: Implement other platforms (Twitter, Instagram, Facebook)
+    const otherPlatforms = selectedAccounts.filter(p => p !== "linkedin");
+    if (otherPlatforms.length > 0) {
+      toast({ 
+        title: "Coming Soon", 
+        description: `${otherPlatforms.join(", ")} integration will be available soon` 
+      });
+    }
   };
 
   const handleSchedulePost = () => {

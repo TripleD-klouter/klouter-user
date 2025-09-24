@@ -129,7 +129,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { url, state } = generateLinkedInAuthUrl();
       
       // Store state in session for CSRF protection
-      req.session = req.session || {};
+      if (!req.session) {
+        return res.status(500).json({ error: "Session not initialized - check session middleware" });
+      }
       (req.session as any).linkedinState = state;
       
       // FIXED: Direct redirect to LinkedIn OAuth instead of returning JSON
@@ -142,7 +144,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/auth/linkedin/callback", authenticateClerk, async (req, res) => {
     const { code, state } = req.query as { code?: string; state?: string };
-    const sessionState = req.session ? (req.session as any).linkedinState : null;
+    // Get stored state from session
+    if (!req.session) {
+      return res.status(400).json({ error: "Session not available for state validation" });
+    }
+    const sessionState = (req.session as any).linkedinState;
 
     // Validate state for CSRF protection
     if (!state || !sessionState || state !== sessionState) {

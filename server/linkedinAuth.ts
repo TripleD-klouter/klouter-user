@@ -2,6 +2,8 @@
 // Reference: Web search results on LinkedIn OAuth 2025 specifications
 
 import { randomBytes, createCipheriv, createDecipheriv } from 'crypto';
+import { hkdf } from '@noble/hashes/hkdf.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import jwt from 'jsonwebtoken';
 
 // LinkedIn OAuth 2.0 configuration
@@ -143,47 +145,57 @@ export async function postToLinkedIn(accessToken: string, content: {
   };
 }
 
-// FIXED: Real AES encryption for OAuth tokens (not JWT signing!)
+// CRITICAL FIX: Secure AES-256-GCM encryption for OAuth tokens with HKDF and authentication
 export function encryptToken(token: string): string {
-  const secret = process.env.JWT_SECRET!;
-  const algorithm = 'aes-256-ctr';
-  const iv = randomBytes(16);
+  const masterKey = process.env.JWT_SECRET!;
+  const algorithm = 'aes-256-gcm';
+  const iv = randomBytes(12); // 96-bit IV for GCM
+  const salt = randomBytes(16); // Random salt for HKDF
   
-  // Create a 32-byte key from the secret
-  const key = Buffer.from(secret.padEnd(32, '0').slice(0, 32));
-  const cipher = createCipheriv(algorithm, key, iv);
+  // Derive encryption key using HKDF (proper KDF)
+  const derivedKey = hkdf(sha256, Buffer.from(masterKey), salt, Buffer.from('oauth-token-encryption'), 32);
+  
+  const cipher = createCipheriv(algorithm, Buffer.from(derivedKey), iv);
   
   let encrypted = cipher.update(token, 'utf8', 'hex');
   encrypted += cipher.final('hex');
   
-  // Prepend IV to encrypted data
-  return iv.toString('hex') + ':' + encrypted;
+  // Get authentication tag for integrity verification
+  const authTag = cipher.getAuthTag();
+  
+  // Return: salt:iv:encrypted:authTag (all authenticated)
+  return salt.toString('hex') + ':' + iv.toString('hex') + ':' + encrypted + ':' + authTag.toString('hex');
 }
 
-// FIXED: Real AES decryption for OAuth tokens
+// CRITICAL FIX: Secure AES-256-GCM decryption with integrity verification
 export function decryptToken(encryptedToken: string): string {
-  const secret = process.env.JWT_SECRET!;
-  const algorithm = 'aes-256-ctr';
+  const masterKey = process.env.JWT_SECRET!;
+  const algorithm = 'aes-256-gcm';
   
   try {
     const parts = encryptedToken.split(':');
-    if (parts.length !== 2) {
-      throw new Error('Invalid encrypted token format');
+    if (parts.length !== 4) {
+      throw new Error('Invalid encrypted token format - expected salt:iv:encrypted:authTag');
     }
     
-    const iv = Buffer.from(parts[0], 'hex');
-    const encrypted = parts[1];
+    const [saltHex, ivHex, encryptedHex, authTagHex] = parts;
+    const salt = Buffer.from(saltHex, 'hex');
+    const iv = Buffer.from(ivHex, 'hex');
+    const encrypted = encryptedHex;
+    const authTag = Buffer.from(authTagHex, 'hex');
     
-    // Create a 32-byte key from the secret
-    const key = Buffer.from(secret.padEnd(32, '0').slice(0, 32));
-    const decipher = createDecipheriv(algorithm, key, iv);
+    // Derive the same encryption key using HKDF
+    const derivedKey = hkdf(sha256, Buffer.from(masterKey), salt, Buffer.from('oauth-token-encryption'), 32);
+    
+    const decipher = createDecipheriv(algorithm, Buffer.from(derivedKey), iv);
+    decipher.setAuthTag(authTag); // Set auth tag for integrity verification
     
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
+    decrypted += decipher.final('utf8'); // Will throw if authentication fails
     
     return decrypted;
   } catch (error) {
-    throw new Error('Failed to decrypt token - corrupted or invalid');
+    throw new Error(`Failed to decrypt token - corrupted, tampered, or invalid: ${error instanceof Error ? error.message : 'unknown error'}`);
   }
 }
 
