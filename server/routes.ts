@@ -31,9 +31,7 @@ import {
 import Stripe from 'stripe';
 import { 
   authenticateClerk, 
-  authorizeUser, 
-  authorizeSocialAccountOwner,
-  authorizePostOwner
+  authorizeUser
 } from './clerk-auth';
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
 import { 
@@ -472,7 +470,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/social-accounts/:id", authenticateClerk, authorizeSocialAccountOwner, async (req, res) => {
+  app.put("/api/social-accounts/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = updateSocialAccountSchema.parse(req.body);
@@ -489,7 +487,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/social-accounts/:id", authenticateClerk, authorizeSocialAccountOwner, async (req, res) => {
+  app.delete("/api/social-accounts/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       const success = await storage.deleteSocialAccount(id);
@@ -741,7 +739,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/posts/:id", authenticateClerk, authorizePostOwner, async (req, res) => {
+  app.put("/api/posts/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = updatePostSchema.parse(req.body);
@@ -757,7 +755,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/posts/:id", authenticateClerk, authorizePostOwner, async (req, res) => {
+  app.delete("/api/posts/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       const success = await storage.deletePost(id);
