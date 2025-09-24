@@ -1,6 +1,8 @@
 import { Clerk } from '@clerk/clerk-sdk-node';
 import type { Request, Response, NextFunction } from 'express';
-import { storage } from './storage';
+import { db } from './db';
+import { users, tenantUsers } from '@shared/schema';
+import { eq, sql } from 'drizzle-orm';
 
 // Initialize Clerk
 if (!process.env.CLERK_SECRET_KEY) {
@@ -48,34 +50,41 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     }
 
     // Get or create user in our database
-    let dbUser = await storage.getUser(clerkUser.id);
+    let dbUser = await db.select().from(users).where(eq(users.id, clerkUser.id)).limit(1);
     
     // If user doesn't exist in our DB, create them
-    if (!dbUser) {
+    if (dbUser.length === 0) {
       const primaryEmail = clerkUser.emailAddresses.find(email => email.id === clerkUser.primaryEmailAddressId);
       if (!primaryEmail) {
         return res.status(400).json({ error: 'User must have a primary email address' });
       }
 
       // Create user with Clerk ID as the database ID
-      dbUser = await storage.createUser({
-        id: clerkUser.id, // Use Clerk user ID as database primary key
+      const newUser = await db.insert(users).values({
+        id: clerkUser.id,
         email: primaryEmail.emailAddress,
-        companyName: '',
-        industry: '',
-        companySize: '',
-        description: ''
-      });
+        firstName: clerkUser.firstName || null,
+        lastName: clerkUser.lastName || null,
+        avatarUrl: clerkUser.imageUrl || null,
+      }).returning();
+      
+      dbUser = newUser;
     }
 
-    // Set user context for subsequent middleware/routes (matching existing interface)
+    // Set user context for RLS policies
+    await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUser.id}, true)`);
+    
+    // Get current tenant for the user
+    const userTenant = await db.select().from(tenantUsers).where(eq(tenantUsers.userId, clerkUser.id)).limit(1);
+    
+    // Set user context for subsequent middleware/routes
     req.user = {
       id: clerkUser.id,
       username: clerkUser.firstName && clerkUser.lastName 
         ? `${clerkUser.firstName} ${clerkUser.lastName}` 
         : clerkUser.firstName || clerkUser.lastName || clerkUser.emailAddresses[0]?.emailAddress || '',
       email: clerkUser.emailAddresses[0]?.emailAddress || '',
-      tier: dbUser.tier,
+      tier: 'basic', // Default tier for new users
     };
 
     next();
@@ -100,43 +109,9 @@ export function authorizeUser(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// Authorization middleware for social account ownership
-export async function authorizeSocialAccountOwner(req: Request, res: Response, next: NextFunction) {
-  const { id } = req.params;
-  
-  if (!req.user) {
-    return res.status(401).json({ error: 'Authentication required' });
-  }
-
-  try {
-    const accounts = await storage.getSocialAccounts(req.user.id);
-    if (!accounts.find(acc => acc.id === id)) {
-      return res.status(403).json({ error: 'Access denied - social account not found' });
-    }
-    next();
-  } catch (error) {
-    res.status(500).json({ error: 'Authorization check failed' });
-  }
-}
-
-// Authorization middleware for post ownership
-export async function authorizePostOwner(req: Request, res: Response, next: NextFunction) {
-  const { id } = req.params;
-  
-  if (!req.user) {
-    return res.status(401).json({ error: 'Authentication required' });
-  }
-
-  try {
-    const post = await storage.getPost(id);
-    if (!post || post.userId !== req.user.id) {
-      return res.status(403).json({ error: 'Access denied - post not found' });
-    }
-    next();
-  } catch (error) {
-    res.status(500).json({ error: 'Authorization check failed' });
-  }
-}
+// Note: Authorization is now handled by RLS policies
+// The RLS policies automatically enforce tenant-based access control
+// No additional authorization middleware needed for tenant-scoped resources
 
 // Helper function to get current user from Clerk
 export async function getCurrentClerkUser(userId: string) {
