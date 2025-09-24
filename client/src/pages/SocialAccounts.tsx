@@ -2,8 +2,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Linkedin, Twitter, Instagram, Facebook, Plus, ExternalLink, AlertCircle } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams } from "wouter";
+import { useToast } from "@/hooks/use-toast";
 
 const platformConfig = {
   linkedin: {
@@ -43,6 +44,7 @@ const platformConfig = {
 export default function SocialAccounts() {
   const params = useParams<{ platform: string }>();
   const platform = params.platform as keyof typeof platformConfig;
+  const { toast } = useToast();
   
   if (!platform || !platformConfig[platform]) {
     return (
@@ -66,9 +68,49 @@ export default function SocialAccounts() {
 
   const accounts = accountsData?.accounts?.filter((account: any) => account.platform === platform) || [];
 
+  // Mutation to get auth URL and redirect for LinkedIn
+  const connectAccountMutation = useMutation({
+    mutationFn: async () => {
+      if (platform === 'linkedin') {
+        // Make authenticated API call to get LinkedIn auth URL
+        const response = await fetch('/api/auth/linkedin', {
+          credentials: 'include',
+          headers: {
+            'Authorization': `Bearer ${await window.Clerk?.session?.getToken()}`
+          }
+        });
+        
+        if (!response.ok) {
+          throw new Error('Failed to get LinkedIn auth URL');
+        }
+        
+        const data = await response.json();
+        return data.authUrl;
+      } else {
+        // For other platforms, use direct URL (when available)
+        return config.authUrl;
+      }
+    },
+    onSuccess: (authUrl: string) => {
+      toast({
+        title: "Redirecting to " + config.name,
+        description: `You'll be redirected to ${config.name} to authorize your account.`,
+      });
+      // Redirect to OAuth provider
+      window.location.href = authUrl;
+    },
+    onError: () => {
+      toast({
+        title: "Connection Failed",
+        description: `Failed to initiate ${config.name} connection. Please try again.`,
+        variant: "destructive",
+      });
+    }
+  });
+
   const handleConnectAccount = () => {
-    if (config.authUrl) {
-      window.location.href = config.authUrl;
+    if (config.authUrl || platform === 'linkedin') {
+      connectAccountMutation.mutate();
     }
   };
 

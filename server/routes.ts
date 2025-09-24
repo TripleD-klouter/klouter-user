@@ -125,7 +125,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // LinkedIn OAuth Integration - FIXED: Direct redirect instead of JSON
+  // LinkedIn OAuth Integration - API endpoint to get auth URL
   app.get("/api/auth/linkedin", authenticateClerk, async (req, res) => {
     try {
       const { url, state } = generateLinkedInAuthUrl();
@@ -136,8 +136,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       (req.session as any).linkedinState = state;
       
-      // FIXED: Direct redirect to LinkedIn OAuth instead of returning JSON
-      res.redirect(url);
+      // Return auth URL for frontend to redirect to
+      res.json({ authUrl: url });
     } catch (error) {
       console.error("LinkedIn auth URL generation failed:", error);
       res.status(500).json({ error: "Failed to generate LinkedIn auth URL" });
