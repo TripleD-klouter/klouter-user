@@ -82,13 +82,62 @@ export default function SocialAccounts() {
   const config = platformConfig[platform];
   const IconComponent = config.icon;
 
-  // Fetch accounts for this platform
+  // Fetch accounts for this platform using platform-specific endpoint
   const { data: accountsData, isLoading } = useQuery<{accounts: any[]}>({
     queryKey: ['/api/social/accounts', platform],
+    queryFn: async () => {
+      const token = await window.Clerk?.session?.getToken();
+      const response = await fetch(`/api/social/accounts/${platform}`, {
+        credentials: 'include',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!response.ok) {
+        throw new Error('Failed to fetch accounts');
+      }
+      return response.json();
+    },
     enabled: config.available
   });
 
-  const accounts = accountsData?.accounts?.filter((account: any) => account.platform === platform) || [];
+  const accounts = accountsData?.accounts || [];
+
+  // Mutation to remove account
+  const removeAccountMutation = useMutation({
+    mutationFn: async (accountId: string) => {
+      const token = await window.Clerk?.session?.getToken();
+      const response = await fetch(`/api/social/accounts/${accountId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!response.ok) {
+        throw new Error('Failed to remove account');
+      }
+      return response.json();
+    },
+    onSuccess: () => {
+      // Invalidate queries to refresh the UI
+      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts', platform] });
+      queryClient.invalidateQueries({ queryKey: ['/api/dashboard/stats'] });
+      
+      toast({
+        title: "Account Removed",
+        description: "The account has been successfully removed from your workspace.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Removal Failed",
+        description: "Failed to remove the account. Please try again.",
+        variant: "destructive",
+      });
+    }
+  });
 
   // Mutation to get auth URL and redirect for LinkedIn
   const connectAccountMutation = useMutation({
@@ -170,7 +219,7 @@ export default function SocialAccounts() {
           <CardContent>
             <div className="text-2xl font-bold">{accounts.length}</div>
             <p className="text-xs text-muted-foreground">
-              {config.name} profiles connected
+              {accounts.length === 1 ? `${config.name} profile connected` : `${config.name} profiles connected`}
             </p>
           </CardContent>
         </Card>
@@ -242,14 +291,17 @@ export default function SocialAccounts() {
                   {accounts.map((account: any) => (
                     <div 
                       key={account.id} 
-                      className="flex items-center justify-between p-4 border rounded-lg"
+                      className="flex items-center justify-between p-4 border rounded-lg hover-elevate"
                       data-testid={`${platform}-account-${account.id}`}
                     >
                       <div className="flex items-center space-x-4">
                         <IconComponent className={`h-8 w-8 ${config.color}`} />
                         <div>
                           <h4 className="text-sm font-medium">{account.accountName}</h4>
-                          <p className="text-sm text-muted-foreground">{account.accountId || 'LinkedIn Account'}</p>
+                          <p className="text-sm text-muted-foreground">{account.accountId || 'Account'}</p>
+                          {account.metadata?.email && (
+                            <p className="text-xs text-muted-foreground">{account.metadata.email}</p>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
@@ -264,9 +316,41 @@ export default function SocialAccounts() {
                         >
                           <ExternalLink className="h-4 w-4" />
                         </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          disabled={removeAccountMutation.isPending}
+                          onClick={() => {
+                            if (confirm(`Remove "${account.accountName}" from your workspace?`)) {
+                              removeAccountMutation.mutate(account.id);
+                            }
+                          }}
+                          data-testid={`button-remove-${account.id}`}
+                        >
+                          {removeAccountMutation.isPending ? 'Removing...' : 'Remove'}
+                        </Button>
                       </div>
                     </div>
                   ))}
+                  
+                  {/* Add Another Account Button - Always Show for Unlimited Accounts */}
+                  <div className="border-2 border-dashed border-muted-foreground/25 rounded-lg p-6 text-center hover-elevate">
+                    <IconComponent className={`mx-auto h-8 w-8 ${config.color} mb-2 opacity-50`} />
+                    <h4 className="text-sm font-medium mb-2">Add Another {config.name} Account</h4>
+                    <p className="text-xs text-muted-foreground mb-4">
+                      Connect unlimited {config.name} accounts to your workspace
+                    </p>
+                    <Button 
+                      onClick={handleConnectAccount}
+                      disabled={connectAccountMutation.isPending}
+                      size="sm"
+                      data-testid={`button-add-another-${platform}`}
+                    >
+                      <Plus className="mr-2 h-4 w-4" />
+                      {connectAccountMutation.isPending ? 'Connecting...' : 'Add Account'}
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <div className="text-center py-8 text-muted-foreground">

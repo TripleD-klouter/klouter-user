@@ -480,7 +480,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Social account management (protected routes) - updated for multi-tenant
-  app.get("/api/social-accounts", authenticateClerk, async (req, res) => {
+  app.get("/api/social/accounts-legacy", authenticateClerk, async (req, res) => {
     try {
       // Get current user's tenant
       const currentUser = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
@@ -512,7 +512,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/social-accounts", authenticateClerk, async (req, res) => {
+  app.post("/api/social/accounts-legacy", authenticateClerk, async (req, res) => {
     try {
       const accountData = insertSocialAccountSchema.parse(req.body);
       const userId = req.user?.id; // Use authenticated user's ID
@@ -563,7 +563,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/social-accounts/:id", authenticateClerk, async (req, res) => {
+  app.put("/api/social/accounts-legacy/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = updateSocialAccountSchema.parse(req.body);
@@ -580,7 +580,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/social-accounts/:id", authenticateClerk, async (req, res) => {
+  app.delete("/api/social/accounts/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
       const success = await storage.deleteSocialAccount(id);
@@ -619,20 +619,72 @@ export async function registerRoutes(app: Express): Promise<Server> {
       .from(socialAccounts)
       .where(eq(socialAccounts.tenantId, tenantId));
       
-      // Transform to frontend format - FIXED: Remove non-existent fields, set defaults
+      // Transform to frontend format - FIXED: Add missing ID field and account details
       const formattedAccounts = accounts.map(account => ({
+        id: account.id, // CRITICAL: Add missing ID field for frontend rendering
         platform: account.platform,
         accountName: account.accountName,
+        accountId: account.accountId, // Platform-specific account identifier
         followers: (account.metadata as any)?.followerCount || 0, // Extract from metadata
         isConnected: account.isConnected,
         isPrimary: false, // Default value since column doesn't exist
         hasErrors: false, // Default value since column doesn't exist  
+        metadata: account.metadata, // Include full metadata for account details
       }));
       
       res.json({ accounts: formattedAccounts });
     } catch (error) {
       console.error("Error fetching social accounts:", error);
       res.status(500).json({ error: "Failed to fetch social accounts" });
+    }
+  });
+
+  // Platform-specific social accounts endpoint for scalability
+  app.get("/api/social/accounts/:platform", authenticateClerk, async (req, res) => {
+    try {
+      const { platform } = req.params;
+      
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      
+      if (!user.length || !user[0].currentTenantId) {
+        return res.json({ accounts: [] });
+      }
+      
+      const tenantId = user[0].currentTenantId;
+      
+      // Fetch accounts for specific platform from database
+      const accounts = await db.select({
+        id: socialAccounts.id,
+        platform: socialAccounts.platform,
+        accountName: socialAccounts.accountName,
+        metadata: socialAccounts.metadata,
+        isConnected: socialAccounts.isConnected, 
+        accountId: socialAccounts.accountId,
+      })
+      .from(socialAccounts)
+      .where(and(
+        eq(socialAccounts.tenantId, tenantId),
+        eq(socialAccounts.platform, platform)
+      ));
+      
+      // Transform to frontend format
+      const formattedAccounts = accounts.map(account => ({
+        id: account.id,
+        platform: account.platform,
+        accountName: account.accountName,
+        accountId: account.accountId,
+        followers: (account.metadata as any)?.followerCount || 0,
+        isConnected: account.isConnected,
+        isPrimary: false,
+        hasErrors: false,
+        metadata: account.metadata,
+      }));
+      
+      res.json({ accounts: formattedAccounts });
+    } catch (error) {
+      console.error(`Error fetching ${req.params.platform} accounts:`, error);
+      res.status(500).json({ error: `Failed to fetch ${req.params.platform} accounts` });
     }
   });
 
