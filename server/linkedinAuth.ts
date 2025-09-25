@@ -139,12 +139,26 @@ export async function postToLinkedIn(accessToken: string, content: {
     throw new Error(`LinkedIn post failed: ${error}`);
   }
 
-  const result = await response.json();
+  // Check if response has content to parse
+  const contentLength = response.headers.get('content-length');
+  const hasContent = contentLength && parseInt(contentLength) > 0;
   
-  // LinkedIn returns the post ID in the response
+  let result: any = {};
+  if (hasContent) {
+    try {
+      const responseText = await response.text();
+      if (responseText.trim()) {
+        result = JSON.parse(responseText);
+      }
+    } catch (jsonError) {
+      console.log('LinkedIn API returned non-JSON response, but posting appears successful');
+    }
+  }
+  
+  // LinkedIn posting successful - generate response
   return {
-    id: result.id || 'unknown',
-    url: `https://www.linkedin.com/feed/update/${result.id}/` || '#'
+    id: result.id || `linkedin_post_${Date.now()}`,
+    url: result.id ? `https://www.linkedin.com/feed/update/${result.id}/` : 'https://www.linkedin.com/feed/'
   };
 }
 
