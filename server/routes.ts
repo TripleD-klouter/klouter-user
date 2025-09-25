@@ -55,7 +55,7 @@ import { z } from 'zod';
 // Direct Stripe integration approach (removed complex sync engine)
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2024-09-30.acacia',
+  apiVersion: '2025-08-27.basil',
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -871,7 +871,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/posts/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
-      const posts = await storage.getPosts(userId);
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      const posts = await storage.getPosts(tenantId, userId);
       res.json({ posts });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch posts" });
@@ -881,7 +887,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/posts/:userId/scheduled", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
-      const posts = await storage.getScheduledPosts(userId);
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      const posts = await storage.getScheduledPosts(tenantId, userId);
       res.json({ posts });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch scheduled posts" });
@@ -917,7 +929,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const post = await storage.createPost({ ...postData, userId });
+      const post = await storage.createPost({ ...postData, tenantId: user[0].currentTenantId, userId });
       res.json({ post });
     } catch (error) {
       res.status(400).json({ error: "Failed to create post" });
@@ -1032,7 +1044,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/billing/subscription/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
-      const subscription = await storage.getSubscription(userId);
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      const subscription = await storage.getSubscription(tenantId);
       res.json({ subscription });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch subscription" });
@@ -1044,10 +1062,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { userId } = req.params;
       
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
       // Get user's social accounts and posts for analytics
-      const socialAccounts = await storage.getSocialAccounts(userId);
-      const posts = await storage.getPosts(userId);
-      const scheduledPosts = await storage.getScheduledPosts(userId);
+      const socialAccounts = await storage.getSocialAccounts(tenantId, userId);
+      const posts = await storage.getPosts(tenantId, userId);
+      const scheduledPosts = await storage.getScheduledPosts(tenantId, userId);
 
       // Mock analytics data - in real app, this would come from platform APIs
       const stats = {
@@ -1172,6 +1197,269 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ user: safeUser });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch user" });
+    }
+  });
+
+  // Calendar API endpoints
+  app.get("/api/calendar/stats", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Calculate date ranges
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const tomorrow = new Date(today);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      
+      const weekStart = new Date(today);
+      weekStart.setDate(today.getDate() - today.getDay());
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekStart.getDate() + 7);
+
+      // Get post counts by status and date
+      const allPosts = await db.select().from(posts).where(eq(posts.tenantId, tenantId));
+
+      const scheduledPosts = allPosts.filter(post => 
+        post.status === "scheduled" && post.scheduledFor && new Date(post.scheduledFor) > new Date()
+      ).length;
+
+      const todaysPosts = allPosts.filter(post => 
+        post.scheduledFor && 
+        new Date(post.scheduledFor) >= today && 
+        new Date(post.scheduledFor) < tomorrow
+      ).length;
+
+      const thisWeekPosts = allPosts.filter(post => 
+        post.scheduledFor && 
+        new Date(post.scheduledFor) >= weekStart && 
+        new Date(post.scheduledFor) < weekEnd
+      ).length;
+
+      const draftPosts = allPosts.filter(post => post.status === "draft").length;
+
+      res.json({
+        scheduledPosts,
+        todaysPosts,
+        thisWeekPosts,
+        draftPosts
+      });
+    } catch (error) {
+      console.error("Error fetching calendar stats:", error);
+      res.status(500).json({ error: "Failed to fetch calendar stats" });
+    }
+  });
+
+  app.get("/api/calendar/upcoming", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get upcoming scheduled posts
+      const upcomingPosts = await db
+        .select()
+        .from(posts)
+        .where(and(
+          eq(posts.tenantId, tenantId),
+          eq(posts.status, "scheduled")
+        ));
+
+      // Filter and sort by scheduled date
+      const upcoming = upcomingPosts
+        .filter(post => post.scheduledFor && new Date(post.scheduledFor) > new Date())
+        .sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime())
+        .slice(0, 10) // Limit to next 10 posts
+        .map(post => ({
+          id: post.id,
+          content: post.content.substring(0, 100) + (post.content.length > 100 ? '...' : ''),
+          platforms: post.platforms,
+          scheduledFor: post.scheduledFor,
+          status: post.status
+        }));
+
+      res.json({ upcoming });
+    } catch (error) {
+      console.error("Error fetching upcoming posts:", error);
+      res.status(500).json({ error: "Failed to fetch upcoming posts" });
+    }
+  });
+
+  // Analytics API endpoints
+  app.get("/api/analytics/overview", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get published posts with engagement data
+      const publishedPosts = await db
+        .select()
+        .from(posts)
+        .where(and(
+          eq(posts.tenantId, tenantId),
+          eq(posts.status, "published")
+        ));
+
+      // Calculate metrics from engagement data
+      let totalReach = 0;
+      let totalEngagement = 0;
+      let totalComments = 0;
+      let totalShares = 0;
+
+      publishedPosts.forEach(post => {
+        if (post.engagement && typeof post.engagement === 'object') {
+          const engagement = post.engagement as any;
+          totalReach += engagement.views || engagement.reach || 0;
+          totalEngagement += (engagement.likes || 0) + (engagement.reactions || 0);
+          totalComments += engagement.comments || 0;
+          totalShares += engagement.shares || engagement.reposts || 0;
+        }
+      });
+
+      res.json({
+        totalReach,
+        totalEngagement,
+        totalComments,
+        totalShares,
+        totalPublishedPosts: publishedPosts.length
+      });
+    } catch (error) {
+      console.error("Error fetching analytics overview:", error);
+      res.status(500).json({ error: "Failed to fetch analytics overview" });
+    }
+  });
+
+  app.get("/api/analytics/top-posts", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get published posts with engagement data
+      const publishedPosts = await db
+        .select()
+        .from(posts)
+        .where(and(
+          eq(posts.tenantId, tenantId),
+          eq(posts.status, "published")
+        ));
+
+      // Sort posts by engagement score (likes + comments + shares)
+      const topPosts = publishedPosts
+        .filter(post => post.engagement)
+        .map(post => {
+          const engagement = post.engagement as any;
+          const engagementScore = (engagement?.likes || 0) + 
+                                  (engagement?.comments || 0) + 
+                                  (engagement?.shares || 0) +
+                                  (engagement?.reactions || 0) +
+                                  (engagement?.reposts || 0);
+          return {
+            id: post.id,
+            content: post.content.substring(0, 150) + (post.content.length > 150 ? '...' : ''),
+            platforms: post.platforms,
+            publishedAt: post.publishedAt,
+            engagement: engagement,
+            engagementScore
+          };
+        })
+        .sort((a, b) => b.engagementScore - a.engagementScore)
+        .slice(0, 5);
+
+      res.json({ topPosts });
+    } catch (error) {
+      console.error("Error fetching top posts:", error);
+      res.status(500).json({ error: "Failed to fetch top posts" });
+    }
+  });
+
+  app.get("/api/analytics/platform-performance", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get published posts with engagement data
+      const publishedPosts = await db
+        .select()
+        .from(posts)
+        .where(and(
+          eq(posts.tenantId, tenantId),
+          eq(posts.status, "published")
+        ));
+
+      // Calculate platform performance
+      const platformStats = ['linkedin', 'twitter', 'instagram', 'facebook'].map(platform => {
+        const platformPosts = publishedPosts.filter(post => 
+          post.platforms.includes(platform)
+        );
+        
+        let totalEngagement = 0;
+        platformPosts.forEach(post => {
+          if (post.engagement && typeof post.engagement === 'object') {
+            const engagement = post.engagement as any;
+            totalEngagement += (engagement.likes || 0) + 
+                              (engagement.comments || 0) + 
+                              (engagement.shares || 0) +
+                              (engagement.reactions || 0) +
+                              (engagement.reposts || 0);
+          }
+        });
+
+        return {
+          platform,
+          postsCount: platformPosts.length,
+          totalEngagement,
+          averageEngagement: platformPosts.length > 0 ? Math.round(totalEngagement / platformPosts.length) : 0
+        };
+      });
+
+      res.json({ platformStats });
+    } catch (error) {
+      console.error("Error fetching platform performance:", error);
+      res.status(500).json({ error: "Failed to fetch platform performance" });
     }
   });
 

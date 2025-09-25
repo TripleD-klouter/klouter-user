@@ -135,17 +135,71 @@ export function PostComposer() {
     }
   };
 
-  const handleSchedulePost = () => {
+  const handleSchedulePost = async () => {
+    if (!postText.trim() || selectedAccountIds.length === 0 || !scheduledTime) {
+      toast({
+        variant: "destructive",
+        title: "Missing Information",
+        description: "Please fill in all fields: post content, select accounts, and set schedule time."
+      });
+      return;
+    }
+
     setIsScheduling(true);
     
-    // TODO: Implement actual scheduling logic
-    setTimeout(() => {
+    try {
+      // Detect user timezone
+      const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      
+      // Generate client request ID for idempotency
+      const clientRequestId = crypto.getRandomValues(new Uint8Array(8))
+        .reduce((str, byte) => str + byte.toString(16).padStart(2, '0'), '');
+      
+      // Convert datetime-local to UTC
+      const scheduledForUTC = new Date(scheduledTime).toISOString();
+      
+      // Create scheduled post
+      const response = await fetch("/api/posts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          content: postText,
+          platforms: selectedAccountIds.map(id => {
+            const account = allAccounts.find((acc: any) => acc.id === id);
+            return account?.platform || "linkedin";
+          }),
+          socialAccountIds: selectedAccountIds,
+          scheduledFor: scheduledForUTC,
+          userTimezone,
+          clientRequestId,
+        }),
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || "Failed to schedule post");
+      }
+
       setIsScheduling(false);
       toast({ 
         title: "Post Scheduled", 
         description: `Post scheduled for ${new Date(scheduledTime).toLocaleString()} to ${selectedAccountIds.length} account${selectedAccountIds.length !== 1 ? 's' : ''}` 
       });
-    }, 1500);
+      
+      // Clear form
+      setPostText("");
+      setSelectedAccountIds([]);
+      setScheduledTime("");
+    } catch (error) {
+      setIsScheduling(false);
+      toast({
+        variant: "destructive",
+        title: "Scheduling Failed",
+        description: error instanceof Error ? error.message : "Failed to schedule post"
+      });
+    }
   };
 
   // LinkedIn allows up to 3000 characters

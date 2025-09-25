@@ -1,9 +1,77 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { BarChart3, TrendingUp, Eye, Heart, MessageCircle, Share } from "lucide-react";
+import { BarChart3, TrendingUp, Eye, Heart, MessageCircle, Share, Loader2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { format, parseISO } from "date-fns";
+
+interface AnalyticsOverview {
+  totalReach: number;
+  totalEngagement: number;
+  totalComments: number;
+  totalShares: number;
+  totalPublishedPosts: number;
+}
+
+interface TopPost {
+  id: string;
+  content: string;
+  platforms: string[];
+  publishedAt: string;
+  engagement: {
+    likes?: number;
+    comments?: number;
+    shares?: number;
+    views?: number;
+    reactions?: number;
+    reposts?: number;
+  };
+  engagementScore: number;
+}
+
+interface PlatformStat {
+  platform: string;
+  postsCount: number;
+  totalEngagement: number;
+  averageEngagement: number;
+}
+
+const getPlatformColor = (platform: string) => {
+  switch (platform.toLowerCase()) {
+    case 'linkedin': return 'bg-blue-600';
+    case 'twitter': return 'bg-gray-800 dark:bg-gray-200';
+    case 'instagram': return 'bg-pink-600';
+    case 'facebook': return 'bg-blue-700';
+    default: return 'bg-gray-500';
+  }
+};
+
+const formatNumber = (num: number) => {
+  if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+  if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+  return num.toString();
+};
 
 export default function Analytics() {
+  // Fetch analytics overview
+  const { data: overview, isLoading: overviewLoading } = useQuery<AnalyticsOverview>({
+    queryKey: ["/api/analytics/overview"],
+  });
+
+  // Fetch top performing posts
+  const { data: topPostsData, isLoading: topPostsLoading } = useQuery<{ topPosts: TopPost[] }>({
+    queryKey: ["/api/analytics/top-posts"],
+  });
+
+  // Fetch platform performance
+  const { data: platformData, isLoading: platformLoading } = useQuery<{ platformStats: PlatformStat[] }>({
+    queryKey: ["/api/analytics/platform-performance"],
+  });
+
+  const isLoading = overviewLoading || topPostsLoading || platformLoading;
+  const topPosts = topPostsData?.topPosts || [];
+  const platformStats = platformData?.platformStats || [];
+
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">
@@ -27,9 +95,11 @@ export default function Analytics() {
             <Eye className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {overviewLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : formatNumber(overview?.totalReach || 0)}
+            </div>
             <p className="text-xs text-muted-foreground">
-              +0% from last month
+              {overview?.totalPublishedPosts || 0} published posts
             </p>
           </CardContent>
         </Card>
@@ -40,9 +110,11 @@ export default function Analytics() {
             <Heart className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {overviewLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : formatNumber(overview?.totalEngagement || 0)}
+            </div>
             <p className="text-xs text-muted-foreground">
-              +0% from last month
+              Likes, reactions & interactions
             </p>
           </CardContent>
         </Card>
@@ -53,9 +125,11 @@ export default function Analytics() {
             <MessageCircle className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {overviewLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : formatNumber(overview?.totalComments || 0)}
+            </div>
             <p className="text-xs text-muted-foreground">
-              +0% from last month
+              Total comments received
             </p>
           </CardContent>
         </Card>
@@ -66,9 +140,11 @@ export default function Analytics() {
             <Share className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {overviewLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : formatNumber(overview?.totalShares || 0)}
+            </div>
             <p className="text-xs text-muted-foreground">
-              +0% from last month
+              Shares & reposts
             </p>
           </CardContent>
         </Card>
@@ -79,15 +155,48 @@ export default function Analytics() {
           <CardHeader>
             <CardTitle>Performance Overview</CardTitle>
             <CardDescription>
-              Your account's engagement metrics over time
+              Your account's engagement metrics overview
             </CardDescription>
           </CardHeader>
-          <CardContent className="h-[300px] flex items-center justify-center">
-            <div className="text-center text-muted-foreground">
-              <BarChart3 className="mx-auto h-12 w-12 mb-4" />
-              <h3 className="text-lg font-medium mb-2">No Analytics Data</h3>
-              <p className="text-sm">Start posting content to see analytics and insights.</p>
-            </div>
+          <CardContent className="h-[300px]">
+            {overviewLoading ? (
+              <div className="h-full flex items-center justify-center">
+                <Loader2 className="h-8 w-8 animate-spin" />
+              </div>
+            ) : (overview?.totalPublishedPosts || 0) === 0 ? (
+              <div className="h-full flex items-center justify-center">
+                <div className="text-center text-muted-foreground">
+                  <BarChart3 className="mx-auto h-12 w-12 mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No Analytics Data</h3>
+                  <p className="text-sm">Start posting content to see analytics and insights.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="h-full p-4">
+                <div className="grid grid-cols-2 gap-4 h-full">
+                  <div className="space-y-4">
+                    <div className="text-center">
+                      <div className="text-3xl font-bold text-blue-600">{formatNumber(overview?.totalReach || 0)}</div>
+                      <div className="text-sm text-muted-foreground">Total Reach</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-green-600">{formatNumber(overview?.totalEngagement || 0)}</div>
+                      <div className="text-sm text-muted-foreground">Total Engagement</div>
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-purple-600">{formatNumber(overview?.totalComments || 0)}</div>
+                      <div className="text-sm text-muted-foreground">Comments</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-orange-600">{formatNumber(overview?.totalShares || 0)}</div>
+                      <div className="text-sm text-muted-foreground">Shares</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -95,15 +204,51 @@ export default function Analytics() {
           <CardHeader>
             <CardTitle>Top Performing Posts</CardTitle>
             <CardDescription>
-              Your best performing content this month
+              Your best performing content
             </CardDescription>
           </CardHeader>
-          <CardContent className="h-[300px] flex items-center justify-center">
-            <div className="text-center text-muted-foreground">
-              <TrendingUp className="mx-auto h-8 w-8 mb-4" />
-              <h3 className="text-lg font-medium mb-2">No Posts Yet</h3>
-              <p className="text-sm">Create posts to see performance data.</p>
-            </div>
+          <CardContent className="h-[300px]">
+            {topPostsLoading ? (
+              <div className="h-full flex items-center justify-center">
+                <Loader2 className="h-8 w-8 animate-spin" />
+              </div>
+            ) : topPosts.length === 0 ? (
+              <div className="h-full flex items-center justify-center">
+                <div className="text-center text-muted-foreground">
+                  <TrendingUp className="mx-auto h-8 w-8 mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No Posts Yet</h3>
+                  <p className="text-sm">Create posts to see performance data.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-full overflow-y-auto">
+                {topPosts.map((post) => (
+                  <div key={post.id} className="border rounded-lg p-3 space-y-2" data-testid={`top-post-${post.id}`}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex space-x-1">
+                        {post.platforms.map((platform) => (
+                          <Badge key={platform} variant="outline" className="text-xs">
+                            {platform}
+                          </Badge>
+                        ))}
+                      </div>
+                      <Badge variant="secondary" className="text-xs">
+                        {post.engagementScore} engagements
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground line-clamp-2">{post.content}</p>
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>
+                        {post.engagement.likes || 0} likes, {post.engagement.comments || 0} comments
+                      </span>
+                      <span>
+                        {post.publishedAt ? format(parseISO(post.publishedAt), 'MMM dd') : 'N/A'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -115,36 +260,30 @@ export default function Analytics() {
             <CardDescription>Engagement by social platform</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-600 rounded"></div>
-                  <span className="text-sm">LinkedIn</span>
-                </div>
-                <Badge variant="outline">0 posts</Badge>
+            {platformLoading ? (
+              <div className="h-[200px] flex items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin" />
               </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-gray-800 dark:bg-gray-200 rounded"></div>
-                  <span className="text-sm">X (Twitter)</span>
-                </div>
-                <Badge variant="outline">0 posts</Badge>
+            ) : (
+              <div className="space-y-4">
+                {platformStats.map((stat) => (
+                  <div key={stat.platform} className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <div className={`w-3 h-3 rounded ${getPlatformColor(stat.platform)}`}></div>
+                      <span className="text-sm capitalize">{stat.platform === 'twitter' ? 'X (Twitter)' : stat.platform}</span>
+                    </div>
+                    <div className="text-right">
+                      <Badge variant="outline">{stat.postsCount} posts</Badge>
+                      {stat.totalEngagement > 0 && (
+                        <div className="text-xs text-muted-foreground mt-1">
+                          {formatNumber(stat.averageEngagement)} avg. engagement
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-pink-600 rounded"></div>
-                  <span className="text-sm">Instagram</span>
-                </div>
-                <Badge variant="outline">0 posts</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-700 rounded"></div>
-                  <span className="text-sm">Facebook</span>
-                </div>
-                <Badge variant="outline">0 posts</Badge>
-              </div>
-            </div>
+            )}
           </CardContent>
         </Card>
 
@@ -155,7 +294,8 @@ export default function Analytics() {
           </CardHeader>
           <CardContent className="h-[200px] flex items-center justify-center">
             <div className="text-center text-muted-foreground">
-              <p className="text-sm">Analyzing your audience...</p>
+              <p className="text-sm">Feature coming soon...</p>
+              <p className="text-xs">Analyzing posting patterns</p>
             </div>
           </CardContent>
         </Card>
@@ -167,7 +307,8 @@ export default function Analytics() {
           </CardHeader>
           <CardContent className="h-[200px] flex items-center justify-center">
             <div className="text-center text-muted-foreground">
-              <p className="text-sm">Connect accounts to see growth data</p>
+              <p className="text-sm">Feature coming soon...</p>
+              <p className="text-xs">Connect accounts to see growth data</p>
             </div>
           </CardContent>
         </Card>

@@ -85,6 +85,16 @@ export const posts = pgTable("posts", {
   publishedAt: timestamp("published_at"),
   engagement: jsonb("engagement"), // likes, shares, comments, views per platform
   postResults: jsonb("post_results"), // platform-specific post IDs and results
+  // New scheduler fields
+  processingAttempts: integer("processing_attempts").default(0),
+  maxAttempts: integer("max_attempts").default(5),
+  nextAttemptAt: timestamp("next_attempt_at"),
+  processingUntil: timestamp("processing_until"),
+  agentId: text("agent_id"),
+  lastError: text("last_error"),
+  errorType: text("error_type"),
+  userTimezone: text("user_timezone").default("UTC"),
+  clientRequestId: text("client_request_id"),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
@@ -151,6 +161,8 @@ export const insertPostSchema = createInsertSchema(posts).pick({
   platforms: true,
   socialAccountIds: true,
   scheduledFor: true,
+  userTimezone: true,
+  clientRequestId: true,
 }).extend({
   platforms: z.array(socialPlatformEnum),
 });

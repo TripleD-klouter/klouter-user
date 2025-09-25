@@ -1,9 +1,39 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Calendar as CalendarIcon, Clock, Plus } from "lucide-react";
+import { Calendar as CalendarIcon, Clock, Plus, Loader2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { format, parseISO } from "date-fns";
+
+interface CalendarStats {
+  scheduledPosts: number;
+  todaysPosts: number;
+  thisWeekPosts: number;
+  draftPosts: number;
+}
+
+interface UpcomingPost {
+  id: string;
+  content: string;
+  platforms: string[];
+  scheduledFor: string;
+  status: string;
+}
 
 export default function Calendar() {
+  // Fetch calendar statistics
+  const { data: stats, isLoading: statsLoading } = useQuery<CalendarStats>({
+    queryKey: ["/api/calendar/stats"],
+  });
+
+  // Fetch upcoming posts
+  const { data: upcomingData, isLoading: upcomingLoading } = useQuery<{ upcoming: UpcomingPost[] }>({
+    queryKey: ["/api/calendar/upcoming"],
+  });
+
+  const isLoading = statsLoading || upcomingLoading;
+  const upcoming = upcomingData?.upcoming || [];
+
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">
@@ -28,9 +58,11 @@ export default function Calendar() {
             <CalendarIcon className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {isLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : stats?.scheduledPosts || 0}
+            </div>
             <p className="text-xs text-muted-foreground">
-              No posts scheduled
+              {stats?.scheduledPosts === 0 ? "No posts scheduled" : `${stats?.scheduledPosts} scheduled`}
             </p>
           </CardContent>
         </Card>
@@ -41,7 +73,9 @@ export default function Calendar() {
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {isLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : stats?.todaysPosts || 0}
+            </div>
             <p className="text-xs text-muted-foreground">
               Posts scheduled for today
             </p>
@@ -54,7 +88,9 @@ export default function Calendar() {
             <CalendarIcon className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {isLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : stats?.thisWeekPosts || 0}
+            </div>
             <p className="text-xs text-muted-foreground">
               Posts scheduled this week
             </p>
@@ -67,7 +103,9 @@ export default function Calendar() {
             <Plus className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">
+              {isLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : stats?.draftPosts || 0}
+            </div>
             <p className="text-xs text-muted-foreground">
               Saved drafts
             </p>
@@ -78,21 +116,54 @@ export default function Calendar() {
       <div className="grid gap-4 grid-cols-1 md:grid-cols-7">
         <Card className="col-span-full">
           <CardHeader>
-            <CardTitle>Content Calendar</CardTitle>
+            <CardTitle>Upcoming Posts</CardTitle>
             <CardDescription>
-              Your scheduled posts and content calendar view
+              Your scheduled posts coming up next
             </CardDescription>
           </CardHeader>
-          <CardContent className="h-[400px] flex items-center justify-center">
-            <div className="text-center text-muted-foreground">
-              <CalendarIcon className="mx-auto h-12 w-12 mb-4" />
-              <h3 className="text-lg font-medium mb-2">No Scheduled Posts</h3>
-              <p className="text-sm mb-4">Start by scheduling your first post to see it appear on the calendar.</p>
-              <Button variant="outline" data-testid="button-create-first-post">
-                <Plus className="mr-2 h-4 w-4" />
-                Schedule Your First Post
-              </Button>
-            </div>
+          <CardContent>
+            {upcomingLoading ? (
+              <div className="h-[400px] flex items-center justify-center">
+                <Loader2 className="h-8 w-8 animate-spin" />
+              </div>
+            ) : upcoming.length === 0 ? (
+              <div className="h-[400px] flex items-center justify-center">
+                <div className="text-center text-muted-foreground">
+                  <CalendarIcon className="mx-auto h-12 w-12 mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No Scheduled Posts</h3>
+                  <p className="text-sm mb-4">Start by scheduling your first post to see it appear here.</p>
+                  <Button variant="outline" data-testid="button-create-first-post">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Schedule Your First Post
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4 max-h-[400px] overflow-y-auto">
+                {upcoming.map((post) => (
+                  <div key={post.id} className="border rounded-lg p-4 space-y-2" data-testid={`upcoming-post-${post.id}`}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <Badge variant="outline" className="text-xs">
+                          {format(parseISO(post.scheduledFor), 'MMM dd, yyyy HH:mm')}
+                        </Badge>
+                        <Badge variant="secondary" className="text-xs">
+                          {post.status}
+                        </Badge>
+                      </div>
+                      <div className="flex space-x-1">
+                        {post.platforms.map((platform) => (
+                          <Badge key={platform} variant="outline" className="text-xs">
+                            {platform}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-sm text-muted-foreground">{post.content}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
