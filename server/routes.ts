@@ -55,7 +55,7 @@ import { z } from 'zod';
 // Direct Stripe integration approach (removed complex sync engine)
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2025-08-27.basil',
+  apiVersion: '2024-09-30.acacia',
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
