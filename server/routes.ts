@@ -932,6 +932,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const post = await storage.createPost({ ...postData, tenantId: user[0].currentTenantId, userId });
       res.json({ post });
     } catch (error) {
+      console.error("Post creation error:", error);
       res.status(400).json({ error: "Failed to create post" });
     }
   });
