@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
+import { Sidebar, SidebarContent } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import Dashboard from "@/pages/Dashboard";
 import Compose from "@/pages/Compose";
@@ -86,11 +87,27 @@ function AuthenticatedApp() {
   return (
     <SidebarProvider style={style as React.CSSProperties}>
       <div className="flex h-screen w-full">
-        {/* Temporarily disabled for debugging */}
-        {/* <AppSidebar 
-          currentPath={location}
-          tier="premium"
-        /> */}
+        <Sidebar>
+          <SidebarContent>
+            <div className="p-4">
+              <h3 className="font-semibold mb-4">Navigation</h3>
+              <nav className="space-y-2">
+                <button 
+                  onClick={() => setLocation("/")}
+                  className="block w-full text-left p-2 rounded hover:bg-accent"
+                >
+                  Dashboard
+                </button>
+                <button 
+                  onClick={() => setLocation("/compose")}
+                  className="block w-full text-left p-2 rounded hover:bg-accent"
+                >
+                  Compose
+                </button>
+              </nav>
+            </div>
+          </SidebarContent>
+        </Sidebar>
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
