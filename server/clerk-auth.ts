@@ -1,4 +1,4 @@
-import { Clerk } from '@clerk/clerk-sdk-node';
+import { createClerkClient, verifyToken } from '@clerk/express';
 import type { Request, Response, NextFunction } from 'express';
 import { db } from './db';
 import { users, tenantUsers } from '@shared/schema';
@@ -9,7 +9,7 @@ if (!process.env.CLERK_SECRET_KEY) {
   throw new Error('CLERK_SECRET_KEY environment variable is required');
 }
 
-const clerk = Clerk({ secretKey: process.env.CLERK_SECRET_KEY });
+const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
 
 // Extend Request type to include Clerk user (restore global type augmentation)
 declare global {
@@ -35,8 +35,8 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
   }
 
   try {
-    // Verify the JWT token with Clerk
-    const payload = await clerk.verifyToken(token);
+    // Verify JWT token directly
+    const payload = await verifyToken(token, { secretKey: process.env.CLERK_SECRET_KEY! });
     
     if (!payload || !payload.sub) {
       return res.status(403).json({ error: 'Invalid token' });
@@ -50,7 +50,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     }
 
     // Get or create user in our database
-    let dbUser = await db.select().from(users).where(eq(users.id, clerkUser.id)).limit(1);
+    let dbUser = await db.select().from(users).where(eq(users.id, clerkUser.id as any)).limit(1);
     
     // If user doesn't exist in our DB, create them
     if (dbUser.length === 0) {
@@ -72,10 +72,10 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     }
 
     // Set user context for RLS policies
-    await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUser.id}, true)`);
+    await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUser.id as any}, true)`);
     
-    // Get current tenant for the user
-    const userTenant = await db.select().from(tenantUsers).where(eq(tenantUsers.userId, clerkUser.id)).limit(1);
+    // Get current tenant for the user  
+    const userTenant = await db.select().from(tenantUsers).where(eq(tenantUsers.userId, clerkUser.id as any)).limit(1);
     
     // Set user context for subsequent middleware/routes
     req.user = {
