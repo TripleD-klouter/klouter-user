@@ -1,6 +1,6 @@
 import { OnboardingWizard } from "@/components/OnboardingWizard";
 import { useMutation } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 
@@ -26,10 +26,14 @@ export default function Onboarding() {
       return response.json();
     },
     onSuccess: (tenant) => {
+      // Invalidate tenant query so app knows user now has a tenant
+      queryClient.invalidateQueries({ queryKey: ['/api/tenants/current'] });
+      
       toast({
         title: "Welcome to Klouter!",
         description: `Your workspace "${tenant.name}" has been created successfully.`,
       });
+      
       // Redirect to dashboard after successful tenant creation
       setLocation('/');
     },
