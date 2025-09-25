@@ -130,11 +130,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { url, state } = generateLinkedInAuthUrl();
       
-      // Store state in session for CSRF protection
+      // Store state and user ID in session for CSRF protection and user association
       if (!req.session) {
         return res.status(500).json({ error: "Session not initialized - check session middleware" });
       }
       (req.session as any).linkedinState = state;
+      (req.session as any).linkedinUserId = req.user!.id; // Store user ID for callback
       
       // Return auth URL for frontend to redirect to
       res.json({ authUrl: url });
@@ -144,17 +145,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/auth/linkedin/callback", authenticateClerk, async (req, res) => {
+  app.get("/api/auth/linkedin/callback", async (req, res) => {
     const { code, state } = req.query as { code?: string; state?: string };
-    // Get stored state from session
+    // Get stored state and user ID from session
     if (!req.session) {
       return res.status(400).json({ error: "Session not available for state validation" });
     }
     const sessionState = (req.session as any).linkedinState;
+    const sessionUserId = (req.session as any).linkedinUserId;
 
     // Validate state for CSRF protection
     if (!state || !sessionState || state !== sessionState) {
       return res.status(400).json({ error: "Invalid state parameter" });
+    }
+
+    if (!sessionUserId) {
+      return res.status(400).json({ error: "User session not found - please try connecting again" });
     }
 
     if (!code) {
@@ -166,8 +172,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tokenData = await exchangeCodeForToken(code);
       const profile = await getLinkedInProfile(tokenData.access_token);
 
-      // Get user's current tenant
-      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      // Get user's current tenant using the stored user ID
+      const user = await db.select().from(users).where(eq(users.id, sessionUserId)).limit(1);
       if (!user.length || !user[0].currentTenantId) {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
@@ -210,7 +216,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Create new account
         await db.insert(socialAccounts).values({
           tenantId,
-          userId: req.user!.id,
+          userId: sessionUserId,
           platform: "linkedin",
           accountName: profile.name,
           accountId: profile.sub,
