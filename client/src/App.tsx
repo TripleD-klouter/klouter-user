@@ -148,18 +148,18 @@ function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
-
+  // Temporary minimal test - render without Clerk to check if basic React 19 works
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <ClerkProviderWrapper>
-          <SignedIn>
-            <AuthenticatedApp />
-          </SignedIn>
-          <SignedOut>
-            <RedirectToSignIn />
-          </SignedOut>
-        </ClerkProviderWrapper>
+        <div className="flex items-center justify-center h-screen">
+          <div className="text-center">
+            <h1 className="text-2xl font-bold mb-4">🎉 React 19 + Vite 6 Working!</h1>
+            <p className="text-muted-foreground">
+              Core modernization complete - testing Clerk integration...
+            </p>
+          </div>
+        </div>
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
