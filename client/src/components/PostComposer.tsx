@@ -158,29 +158,21 @@ export function PostComposer() {
       // Convert datetime-local to UTC
       const scheduledForUTC = new Date(scheduledTime).toISOString();
       
-      // Create scheduled post
-      const response = await fetch("/api/posts", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          content: postText,
-          platforms: selectedAccountIds.map(id => {
-            const account = allAccounts.find((acc: any) => acc.id === id);
-            return account?.platform || "linkedin";
-          }),
-          socialAccountIds: selectedAccountIds,
-          scheduledFor: scheduledForUTC,
-          userTimezone,
-          clientRequestId,
+      // Create scheduled post using apiRequest for authentication
+      const response = await apiRequest("POST", "/api/posts", {
+        content: postText,
+        platforms: selectedAccountIds.map(id => {
+          const account = allAccounts.find((acc: any) => acc.id === id);
+          return account?.platform || "linkedin";
         }),
+        socialAccountIds: selectedAccountIds,
+        scheduledFor: scheduledForUTC,
+        userTimezone,
+        clientRequestId,
       });
 
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to schedule post");
-      }
+      // apiRequest already handles error checking, so response will be ok if we get here
+      const result = await response.json();
 
       setIsScheduling(false);
       toast({ 
