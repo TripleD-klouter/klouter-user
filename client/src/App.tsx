@@ -5,7 +5,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
-import { Sidebar, SidebarContent } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import Dashboard from "@/pages/Dashboard";
 import Compose from "@/pages/Compose";
@@ -20,7 +19,6 @@ import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, RedirectToSignIn, useUser } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 function Router() {
   return (
@@ -87,27 +85,10 @@ function AuthenticatedApp() {
   return (
     <SidebarProvider style={style as React.CSSProperties}>
       <div className="flex h-screen w-full">
-        <Sidebar>
-          <SidebarContent>
-            <div className="p-4">
-              <h3 className="font-semibold mb-4">Navigation</h3>
-              <nav className="space-y-2">
-                <button 
-                  onClick={() => setLocation("/")}
-                  className="block w-full text-left p-2 rounded hover:bg-accent"
-                >
-                  Dashboard
-                </button>
-                <button 
-                  onClick={() => setLocation("/compose")}
-                  className="block w-full text-left p-2 rounded hover:bg-accent"
-                >
-                  Compose
-                </button>
-              </nav>
-            </div>
-          </SidebarContent>
-        </Sidebar>
+        <AppSidebar 
+          currentPath={location}
+          tier="premium"
+        />
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
@@ -128,9 +109,9 @@ function AuthenticatedApp() {
 }
 
 function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
-  const { data: config, isLoading, error } = useQuery<{ publishableKey: string }>({
-    queryKey: ['/api/config/clerk']
-    // Use default fetcher which handles 304 and errors properly
+  const { data: config, isLoading, error } = useQuery({
+    queryKey: ['/api/config/clerk'],
+    queryFn: () => fetch('/api/config/clerk').then(res => res.json())
   });
 
   if (isLoading) {
@@ -172,14 +153,12 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ClerkProviderWrapper>
-          <ErrorBoundary>
-            <SignedIn>
-              <AuthenticatedApp />
-            </SignedIn>
-            <SignedOut>
-              <RedirectToSignIn />
-            </SignedOut>
-          </ErrorBoundary>
+          <SignedIn>
+            <AuthenticatedApp />
+          </SignedIn>
+          <SignedOut>
+            <RedirectToSignIn />
+          </SignedOut>
         </ClerkProviderWrapper>
         <Toaster />
       </TooltipProvider>
