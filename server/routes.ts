@@ -231,8 +231,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // FIXED: Redirect to correct route (app routes Dashboard at "/" not "/dashboard")
-      res.redirect(`${process.env.NODE_ENV === 'development' ? 'http://localhost:5000' : ''}/?linkedin_connected=true`);
+      // Redirect to correct domain after successful LinkedIn OAuth
+      const redirectUrl = (process.env.REPLIT_DEV_DOMAIN || process.env.REPL_SLUG)
+        ? 'https://724be573-fe89-40dc-bcc7-f8309fdd65f7-00-35rancrjs0io0.kirk.replit.dev/?linkedin_connected=true'
+        : 'http://localhost:5000/?linkedin_connected=true';
+      res.redirect(redirectUrl);
     } catch (error) {
       console.error("LinkedIn OAuth callback error:", error);
       res.status(500).json({ error: "LinkedIn authentication failed" });

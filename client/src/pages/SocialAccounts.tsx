@@ -5,6 +5,8 @@ import { Linkedin, Twitter, Instagram, Facebook, Plus, ExternalLink, AlertCircle
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
+import { useEffect } from "react";
 
 const platformConfig = {
   linkedin: {
@@ -45,6 +47,26 @@ export default function SocialAccounts() {
   const params = useParams<{ platform: string }>();
   const platform = params.platform as keyof typeof platformConfig;
   const { toast } = useToast();
+  
+  // Handle OAuth success redirect and invalidate cache
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('linkedin_connected') === 'true') {
+      // Remove the parameter from URL
+      window.history.replaceState({}, document.title, window.location.pathname);
+      
+      // Invalidate both query variants to refresh cached data
+      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts', platform] });
+      queryClient.invalidateQueries({ queryKey: ['/api/dashboard/stats'] });
+      
+      // Show success toast
+      toast({
+        title: "LinkedIn Connected!",
+        description: "Your LinkedIn account has been successfully connected.",
+      });
+    }
+  }, [platform, toast]);
   
   if (!platform || !platformConfig[platform]) {
     return (
@@ -226,8 +248,8 @@ export default function SocialAccounts() {
                       <div className="flex items-center space-x-4">
                         <IconComponent className={`h-8 w-8 ${config.color}`} />
                         <div>
-                          <h4 className="text-sm font-medium">{account.displayName}</h4>
-                          <p className="text-sm text-muted-foreground">@{account.username}</p>
+                          <h4 className="text-sm font-medium">{account.accountName}</h4>
+                          <p className="text-sm text-muted-foreground">{account.accountId || 'LinkedIn Account'}</p>
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
