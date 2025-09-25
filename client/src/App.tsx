@@ -116,50 +116,64 @@ function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center">
-          <div className="animate-pulse">
-            <div className="h-8 w-48 bg-muted rounded mb-4"></div>
-            <div className="h-4 w-32 bg-muted rounded"></div>
-          </div>
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div className="text-center space-y-4">
+          <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto"></div>
+          <p className="text-sm text-muted-foreground">Loading authentication...</p>
         </div>
       </div>
     );
   }
 
   if (error || !config?.publishableKey) {
+    console.error('Clerk configuration error:', error);
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Configuration Error</h1>
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div className="text-center space-y-4 p-8 max-w-md">
+          <h1 className="text-2xl font-bold text-destructive">Configuration Error</h1>
           <p className="text-muted-foreground">
-            Unable to load authentication configuration. Please try refreshing.
+            Unable to load authentication configuration.
           </p>
+          <button 
+            onClick={() => window.location.reload()} 
+            className="px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90"
+          >
+            Try Again
+          </button>
         </div>
       </div>
     );
   }
 
   return (
-    <ClerkProvider publishableKey={config.publishableKey}>
+    <ClerkProvider 
+      publishableKey={config.publishableKey}
+      afterSignInUrl="/"
+      afterSignUpUrl="/"
+    >
       {children}
     </ClerkProvider>
   );
 }
 
 function App() {
-  // Temporary minimal test - render without Clerk to check if basic React 19 works
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <div className="flex items-center justify-center h-screen">
-          <div className="text-center">
-            <h1 className="text-2xl font-bold mb-4">🎉 React 19 + Vite 6 Working!</h1>
-            <p className="text-muted-foreground">
-              Core modernization complete - testing Clerk integration...
-            </p>
-          </div>
-        </div>
+        <ClerkProviderWrapper>
+          <SignedIn>
+            <AuthenticatedApp />
+          </SignedIn>
+          <SignedOut>
+            <div className="flex items-center justify-center min-h-screen bg-background">
+              <div className="text-center space-y-4 p-8">
+                <h1 className="text-3xl font-bold">Welcome to SocialConnect</h1>
+                <p className="text-muted-foreground">Please sign in to continue</p>
+                <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto"></div>
+              </div>
+            </div>
+          </SignedOut>
+        </ClerkProviderWrapper>
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
