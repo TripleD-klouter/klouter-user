@@ -19,6 +19,7 @@ import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, RedirectToSignIn, useUser } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 function Router() {
   return (
@@ -85,10 +86,11 @@ function AuthenticatedApp() {
   return (
     <SidebarProvider style={style as React.CSSProperties}>
       <div className="flex h-screen w-full">
-        <AppSidebar 
+        {/* Temporarily disabled for debugging */}
+        {/* <AppSidebar 
           currentPath={location}
           tier="premium"
-        />
+        /> */}
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
@@ -109,9 +111,9 @@ function AuthenticatedApp() {
 }
 
 function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
-  const { data: config, isLoading, error } = useQuery({
-    queryKey: ['/api/config/clerk'],
-    queryFn: () => fetch('/api/config/clerk').then(res => res.json())
+  const { data: config, isLoading, error } = useQuery<{ publishableKey: string }>({
+    queryKey: ['/api/config/clerk']
+    // Use default fetcher which handles 304 and errors properly
   });
 
   if (isLoading) {
@@ -153,12 +155,14 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ClerkProviderWrapper>
-          <SignedIn>
-            <AuthenticatedApp />
-          </SignedIn>
-          <SignedOut>
-            <RedirectToSignIn />
-          </SignedOut>
+          <ErrorBoundary>
+            <SignedIn>
+              <AuthenticatedApp />
+            </SignedIn>
+            <SignedOut>
+              <RedirectToSignIn />
+            </SignedOut>
+          </ErrorBoundary>
         </ClerkProviderWrapper>
         <Toaster />
       </TooltipProvider>

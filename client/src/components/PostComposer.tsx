@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Calendar, Clock, Image as ImageIcon, Send } from "lucide-react";
 import { Linkedin, Twitter, Instagram, Facebook } from "lucide-react";
 import { useState } from "react";
@@ -11,11 +12,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 interface PostComposerProps {
-  connectedAccounts: Array<{
-    platform: "linkedin" | "twitter" | "instagram" | "facebook";
-    accountName: string;
-    isConnected: boolean;
-  }>;
+  // No props needed - component fetches its own data
 }
 
 const platformConfig = {
@@ -25,39 +22,107 @@ const platformConfig = {
   facebook: { icon: Facebook, name: "Facebook", color: "text-blue-700" },
 };
 
-export function PostComposer({ connectedAccounts }: PostComposerProps) {
+export function PostComposer({}: PostComposerProps) {
   const [postText, setPostText] = useState("");
-  const [selectedAccounts, setSelectedAccounts] = useState<string[]>(
-    connectedAccounts.filter(acc => acc.isConnected).map(acc => acc.platform)
-  );
+  // Selected accounts with audience settings - using correct ID structure
+  const [selectedAccounts, setSelectedAccounts] = useState<Record<string, { socialAccountId: string; platformAccountId: string; audience: string }[]>>({});
+  const [audienceSettings, setAudienceSettings] = useState<Record<string, string>>({});
   const [scheduledTime, setScheduledTime] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
-  // Fetch connected social accounts with account IDs
-  const { data: socialAccountsData } = useQuery<{
+  // Fetch all connected social accounts
+  const { data: socialAccountsData, isLoading: isLoadingAccounts } = useQuery<{
     accounts: Array<{
       id: string;
       platform: "linkedin" | "twitter" | "instagram" | "facebook";
       accountName: string;
+      accountId: string;
       isConnected: boolean;
+      metadata?: { email?: string; name?: string; profileUrl?: string; followers?: number };
     }>;
   }>({ queryKey: ['/api/social/accounts'] });
 
-  const handleAccountToggle = (platform: string) => {
-    setSelectedAccounts(prev =>
-      prev.includes(platform)
-        ? prev.filter(p => p !== platform)
-        : [...prev, platform]
-    );
-    console.log(`Toggled ${platform} account selection`);
+  // Toggle account selection (individual accounts, not platforms)
+  const handleAccountToggle = (socialAccountId: string, platformAccountId: string, platform: string) => {
+    setSelectedAccounts(prev => {
+      const platformAccounts = prev[platform] || [];
+      const isSelected = platformAccounts.some(acc => acc.socialAccountId === socialAccountId);
+      
+      if (isSelected) {
+        // Remove account
+        return {
+          ...prev,
+          [platform]: platformAccounts.filter(acc => acc.socialAccountId !== socialAccountId)
+        };
+      } else {
+        // Add account with default audience
+        const defaultAudience = getDefaultAudience(platform);
+        return {
+          ...prev,
+          [platform]: [...platformAccounts, { socialAccountId, platformAccountId, audience: defaultAudience }]
+        };
+      }
+    });
+  };
+  
+  // Update audience setting for specific account
+  const handleAudienceChange = (socialAccountId: string, platform: string, audience: string) => {
+    setSelectedAccounts(prev => {
+      const platformAccounts = prev[platform] || [];
+      return {
+        ...prev,
+        [platform]: platformAccounts.map(acc => 
+          acc.socialAccountId === socialAccountId ? { ...acc, audience } : acc
+        )
+      };
+    });
+  };
+  
+  // Get default audience based on platform
+  const getDefaultAudience = (platform: string): string => {
+    switch (platform) {
+      case 'linkedin': return 'public';
+      case 'twitter': return 'public';
+      case 'instagram': return 'public';
+      case 'facebook': return 'public';
+      default: return 'public';
+    }
+  };
+  
+  // Get audience options for platform
+  const getAudienceOptions = (platform: string): { value: string; label: string }[] => {
+    switch (platform) {
+      case 'linkedin': 
+        return [
+          { value: 'public', label: 'Public' },
+          { value: 'connections', label: 'Connections only' }
+        ];
+      case 'facebook':
+        return [
+          { value: 'public', label: 'Public' },
+          { value: 'private', label: 'Friends only' }
+        ];
+      case 'twitter':
+        return [
+          { value: 'public', label: 'Public' },
+          { value: 'followers', label: 'Followers can reply' }
+        ];
+      case 'instagram':
+        return [
+          { value: 'public', label: 'Public' },
+          { value: 'private', label: 'Private account' }
+        ];
+      default:
+        return [{ value: 'public', label: 'Public' }];
+    }
   };
 
   // LinkedIn posting mutation
   const postToLinkedInMutation = useMutation({
-    mutationFn: async ({ content, accountId }: { content: string; accountId: string }) => {
-      const response = await apiRequest('POST', '/api/social/linkedin/post', { content, accountId });
+    mutationFn: async ({ content, accountId, platformAccountId, audience }: { content: string; accountId: string; platformAccountId: string; audience: string }) => {
+      const response = await apiRequest('POST', '/api/social/linkedin/post', { content, accountId, platformAccountId, audience });
       return response.json();
     },
     onSuccess: (data) => {
@@ -81,26 +146,33 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
       return;
     }
     
-    // Get LinkedIn accounts that are selected and connected
-    const linkedinAccounts = socialAccountsData?.accounts?.filter(
-      acc => acc.platform === "linkedin" && acc.isConnected && selectedAccounts.includes("linkedin")
-    ) || [];
+    // Get all selected accounts
+    const allSelectedAccounts = Object.entries(selectedAccounts).flatMap(([platform, accounts]) => 
+      accounts.map(acc => ({ ...acc, platform }))
+    );
     
-    if (linkedinAccounts.length === 0 && selectedAccounts.includes("linkedin")) {
-      toast({ variant: "destructive", title: "Error", description: "No connected LinkedIn accounts found" });
+    if (allSelectedAccounts.length === 0) {
+      toast({ variant: "destructive", title: "Error", description: "Please select at least one account" });
       return;
     }
     
-    // For now, post to the first LinkedIn account (later we can support multiple)
-    if (selectedAccounts.includes("linkedin") && linkedinAccounts.length > 0) {
-      await postToLinkedInMutation.mutateAsync({
-        content: postText,
-        accountId: linkedinAccounts[0].id
-      });
+    // Post to LinkedIn accounts
+    const linkedinAccounts = selectedAccounts.linkedin || [];
+    for (const account of linkedinAccounts) {
+      try {
+        await postToLinkedInMutation.mutateAsync({
+          content: postText,
+          accountId: account.socialAccountId, // Database ID for authentication
+          platformAccountId: account.platformAccountId, // LinkedIn person ID for API
+          audience: account.audience
+        });
+      } catch (error) {
+        console.error(`Failed to post to LinkedIn account ${account.platformAccountId}:`, error);
+      }
     }
     
-    // TODO: Implement other platforms (Twitter, Instagram, Facebook)
-    const otherPlatforms = selectedAccounts.filter(p => p !== "linkedin");
+    // TODO: Implement other platforms
+    const otherPlatforms = Object.keys(selectedAccounts).filter(p => p !== "linkedin" && selectedAccounts[p].length > 0);
     if (otherPlatforms.length > 0) {
       toast({ 
         title: "Coming Soon", 
@@ -162,44 +234,122 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
         </div>
 
         {/* Account Selection */}
-        <div className="space-y-2">
-          <h4 className="text-sm font-medium">Post to:</h4>
-          <div className="grid grid-cols-2 gap-2">
-            {connectedAccounts.map((account) => {
-              const config = platformConfig[account.platform];
-              const Icon = config.icon;
-              const isSelected = selectedAccounts.includes(account.platform);
-              
-              return (
-                <div
-                  key={account.platform}
-                  className="flex items-center space-x-2 p-2 rounded-md border hover-elevate"
-                  data-testid={`account-selector-${account.platform}`}
-                >
-                  <Checkbox
-                    id={account.platform}
-                    checked={isSelected}
-                    onCheckedChange={() => handleAccountToggle(account.platform)}
-                    disabled={!account.isConnected}
-                  />
-                  <div className="flex items-center gap-2">
-                    <Icon className={`h-4 w-4 ${config.color}`} />
-                    <label
-                      htmlFor={account.platform}
-                      className="text-sm font-medium cursor-pointer flex-1"
-                    >
-                      {config.name}
-                    </label>
-                    {!account.isConnected && (
+        <div className="space-y-4">
+          <h4 className="text-sm font-medium">Select accounts to post to:</h4>
+          
+          {isLoadingAccounts ? (
+            <div className="text-sm text-muted-foreground">Loading accounts...</div>
+          ) : !socialAccountsData?.accounts ? (
+            <div className="text-sm text-muted-foreground">Unable to load accounts</div>
+          ) : (
+            <div className="space-y-6">
+              {Object.entries(
+                (socialAccountsData.accounts).reduce((acc, account) => {
+                  if (!acc[account.platform]) acc[account.platform] = [];
+                  acc[account.platform].push(account);
+                  return acc;
+                }, {} as Record<string, NonNullable<typeof socialAccountsData>['accounts']>)
+              ).map(([platform, accounts]) => {
+                const config = platformConfig[platform as keyof typeof platformConfig];
+                const Icon = config?.icon;
+                const selectedForPlatform = selectedAccounts[platform] || [];
+                
+                if (!accounts.length) return null;
+                
+                return (
+                  <div key={platform} className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      {Icon && <Icon className={`h-4 w-4 ${config.color}`} />}
+                      <h5 className="text-sm font-medium">{config?.name || platform}</h5>
                       <Badge variant="outline" className="text-xs">
-                        Disconnected
+                        {accounts.length} account{accounts.length !== 1 ? 's' : ''}
                       </Badge>
-                    )}
+                    </div>
+                    
+                    <div className="space-y-2 pl-6">
+                      {accounts.map((account) => {
+                        const isSelected = selectedForPlatform.some(sel => sel.socialAccountId === account.id);
+                        const selectedAccount = selectedForPlatform.find(sel => sel.socialAccountId === account.id);
+                        const audienceOptions = getAudienceOptions(platform);
+                        
+                        return (
+                          <div key={account.id} className="space-y-2">
+                            <div className="flex items-center space-x-3 p-3 rounded-md border hover-elevate">
+                              <Checkbox
+                                id={account.id}
+                                checked={isSelected}
+                                onCheckedChange={() => handleAccountToggle(account.id, account.accountId, platform)}
+                                disabled={!account.isConnected}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <label
+                                    htmlFor={account.id}
+                                    className="text-sm font-medium cursor-pointer truncate"
+                                  >
+                                    {account.accountName}
+                                  </label>
+                                  {!account.isConnected && (
+                                    <Badge variant="outline" className="text-xs">
+                                      Disconnected
+                                    </Badge>
+                                  )}
+                                </div>
+                                {account.metadata?.email && (
+                                  <div className="text-xs text-muted-foreground truncate">
+                                    {account.metadata.email}
+                                  </div>
+                                )}
+                                {account.metadata?.followers && (
+                                  <div className="text-xs text-muted-foreground">
+                                    {account.metadata.followers.toLocaleString()} followers
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            
+                            {/* Audience Controls */}
+                            {isSelected && audienceOptions.length > 1 && (
+                              <div className="pl-8 space-y-1">
+                                <label className="text-xs font-medium text-muted-foreground">
+                                  Audience:
+                                </label>
+                                <div className="flex gap-1">
+                                  {audienceOptions.map((option) => (
+                                    <Button
+                                      key={option.value}
+                                      variant={selectedAccount?.audience === option.value ? "default" : "outline"}
+                                      size="sm"
+                                      className="text-xs h-7"
+                                      onClick={() => handleAudienceChange(account.id, platform, option.value)}
+                                      data-testid={`audience-${account.id}-${option.value}`}
+                                    >
+                                      {option.label}
+                                    </Button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
+                );
+              })}
+              
+              {/* No accounts message */}
+              {(!socialAccountsData?.accounts || socialAccountsData.accounts.length === 0) && (
+                <div className="text-sm text-muted-foreground text-center p-6 border rounded-md">
+                  No social media accounts connected yet.
+                  <br />
+                  <a href="/social-accounts" className="text-primary hover:underline">
+                    Connect your first account →
+                  </a>
                 </div>
-              );
-            })}
-          </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Scheduling Section */}
@@ -221,7 +371,7 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
         <div className="flex gap-2 pt-4">
           <Button
             onClick={handlePostNow}
-            disabled={!postText.trim() || selectedAccounts.length === 0 || isOverLimit}
+            disabled={!postText.trim() || Object.values(selectedAccounts).every(arr => arr.length === 0) || isOverLimit}
             className="flex-1"
             data-testid="button-post-now"
           >
@@ -232,7 +382,7 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
           <Button
             variant="outline"
             onClick={handleSchedulePost}
-            disabled={!postText.trim() || !scheduledTime || selectedAccounts.length === 0 || isOverLimit || isScheduling}
+            disabled={!postText.trim() || !scheduledTime || Object.values(selectedAccounts).every(arr => arr.length === 0) || isOverLimit || isScheduling}
             className="flex-1"
             data-testid="button-schedule-post"
           >
@@ -242,21 +392,13 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
         </div>
 
         {/* Selected Accounts Summary */}
-        {selectedAccounts.length > 0 && (
+        {Object.values(selectedAccounts).some(arr => arr.length > 0) && (
           <div className="pt-2 border-t">
             <p className="text-sm text-muted-foreground mb-2">
-              Posting to {selectedAccounts.length} account{selectedAccounts.length !== 1 ? 's' : ''}:
+              Will post to {Object.entries(selectedAccounts).map(([platform, accounts]) => 
+                accounts.length > 0 ? `${accounts.length} ${platformConfig[platform as keyof typeof platformConfig]?.name || platform} account${accounts.length !== 1 ? 's' : ''}` : null
+              ).filter(Boolean).join(", ")}
             </p>
-            <div className="flex flex-wrap gap-1">
-              {selectedAccounts.map((platform) => {
-                const config = platformConfig[platform as keyof typeof platformConfig];
-                return (
-                  <Badge key={platform} variant="secondary" className="text-xs">
-                    {config.name}
-                  </Badge>
-                );
-              })}
-            </div>
           </div>
         )}
       </CardContent>

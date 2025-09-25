@@ -98,11 +98,23 @@ export async function postToLinkedIn(accessToken: string, content: {
   text: string;
   personId: string;
   mediaUrls?: string[];
+  audience?: string;
 }): Promise<{ id: string; url: string }> {
+  // Map audience setting to LinkedIn visibility
+  const getLinkedInVisibility = (audience?: string) => {
+    switch (audience) {
+      case 'connections':
+        return 'CONNECTIONS';
+      case 'public':
+      default:
+        return 'PUBLIC';
+    }
+  };
+
   const postData: any = {
     author: `urn:li:person:${content.personId}`,
     commentary: content.text,
-    visibility: 'PUBLIC',
+    visibility: getLinkedInVisibility(content.audience),
     distribution: {
       feedDistribution: 'MAIN_FEED'
     },

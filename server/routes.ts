@@ -61,6 +61,7 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 export async function registerRoutes(app: Express): Promise<Server> {
   // Public endpoint to get Clerk configuration
   app.get("/api/config/clerk", (req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.json({ 
       publishableKey: process.env.CLERK_PUBLISHABLE_KEY || "" 
     });
@@ -761,7 +762,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // LinkedIn Posting Endpoints - "Post Now" functionality
   app.post("/api/social/linkedin/post", authenticateClerk, async (req, res) => {
-    const { content, accountId, mediaUrls } = req.body;
+    const { content, accountId, platformAccountId, mediaUrls, audience = 'public' } = req.body;
     
     if (!content || !accountId) {
       return res.status(400).json({ error: "Content and accountId are required" });
@@ -835,6 +836,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         text: content,
         personId: currentAccount.accountId,
         mediaUrls: mediaUrls || [],
+        audience: audience,
       });
       
       // Save the post to database
