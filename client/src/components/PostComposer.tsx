@@ -155,8 +155,8 @@ export function PostComposer() {
       const clientRequestId = crypto.getRandomValues(new Uint8Array(8))
         .reduce((str, byte) => str + byte.toString(16).padStart(2, '0'), '');
       
-      // Convert datetime-local to Date object
-      const scheduledForUTC = new Date(scheduledTime);
+      // Convert datetime-local to ISO string for JSON transport
+      const scheduledForUTC = new Date(scheduledTime).toISOString();
       
       // Create scheduled post using apiRequest for authentication
       const response = await apiRequest("POST", "/api/posts", {

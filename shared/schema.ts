@@ -165,6 +165,10 @@ export const insertPostSchema = createInsertSchema(posts).pick({
   clientRequestId: true,
 }).extend({
   platforms: z.array(socialPlatformEnum),
+  scheduledFor: z.union([z.date(), z.string().datetime()]).optional().transform((val) => {
+    if (typeof val === 'string') return new Date(val);
+    return val;
+  }),
 });
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).pick({

@@ -929,7 +929,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const post = await storage.createPost({ ...postData, tenantId: user[0].currentTenantId, userId });
+      // Set status to 'scheduled' if scheduledFor is provided, otherwise 'draft'
+      const postWithStatus = {
+        ...postData,
+        status: postData.scheduledFor ? 'scheduled' : 'draft',
+        tenantId: user[0].currentTenantId,
+        userId
+      };
+      
+      const post = await storage.createPost(postWithStatus);
       res.json({ post });
     } catch (error) {
       console.error("Post creation error:", error);
