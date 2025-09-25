@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Fix for Vite 6 CSS processing - remove unexpected borders */
+h1, h2, h3, h4, h5, h6, p, span, div, a, button {
+  border: none !important;
+  outline: none !important;
+}
+
+/* Specifically target text elements in cards */
+.text-2xl, .text-xl, .text-lg, .font-bold {
+  border: none !important;
+  outline: none !important;
+}
+
 /* LIGHT MODE */
 :root {
   --button-outline: rgba(0,0,0, .10);
