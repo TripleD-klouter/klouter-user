@@ -3,19 +3,23 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Calendar, Clock, Image as ImageIcon, Send } from "lucide-react";
+import { Calendar, Clock, Image as ImageIcon, Send, Loader2 } from "lucide-react";
 import { Linkedin, Twitter, Instagram, Facebook } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
-interface PostComposerProps {
-  connectedAccounts: Array<{
-    platform: "linkedin" | "twitter" | "instagram" | "facebook";
-    accountName: string;
-    isConnected: boolean;
-  }>;
+interface SocialAccount {
+  id: string;
+  platform: "linkedin" | "twitter" | "instagram" | "facebook";
+  accountName: string;
+  isConnected: boolean;
+  metadata?: {
+    email?: string;
+    profileUrl?: string;
+    followers?: number;
+  };
 }
 
 const platformConfig = {
@@ -25,33 +29,28 @@ const platformConfig = {
   facebook: { icon: Facebook, name: "Facebook", color: "text-blue-700" },
 };
 
-export function PostComposer({ connectedAccounts }: PostComposerProps) {
+export function PostComposer() {
   const [postText, setPostText] = useState("");
-  const [selectedAccounts, setSelectedAccounts] = useState<string[]>(
-    connectedAccounts.filter(acc => acc.isConnected).map(acc => acc.platform)
-  );
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
   const [scheduledTime, setScheduledTime] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
-  // Fetch connected social accounts with account IDs
-  const { data: socialAccountsData } = useQuery<{
-    accounts: Array<{
-      id: string;
-      platform: "linkedin" | "twitter" | "instagram" | "facebook";
-      accountName: string;
-      isConnected: boolean;
-    }>;
+  // Fetch all connected social accounts
+  const { data: accountsData, isLoading: accountsLoading } = useQuery<{
+    accounts: SocialAccount[];
   }>({ queryKey: ['/api/social/accounts'] });
 
-  const handleAccountToggle = (platform: string) => {
-    setSelectedAccounts(prev =>
-      prev.includes(platform)
-        ? prev.filter(p => p !== platform)
-        : [...prev, platform]
+  const allAccounts = accountsData?.accounts || [];
+  const connectedAccounts = allAccounts.filter(acc => acc.isConnected);
+
+  const handleAccountToggle = (accountId: string) => {
+    setSelectedAccountIds(prev =>
+      prev.includes(accountId)
+        ? prev.filter(id => id !== accountId)
+        : [...prev, accountId]
     );
-    console.log(`Toggled ${platform} account selection`);
   };
 
   // LinkedIn posting mutation
@@ -61,10 +60,9 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
       return response.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Success!", description: "Post published to LinkedIn successfully" });
+      // Don't clear form here - let handlePostNow manage it after all posts complete
       queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
       queryClient.invalidateQueries({ queryKey: ['/api/analytics'] });
-      setPostText(""); // Clear form on success
     },
     onError: (error: any) => {
       toast({ 
@@ -81,27 +79,55 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
       return;
     }
     
-    // Get LinkedIn accounts that are selected and connected
-    const linkedinAccounts = socialAccountsData?.accounts?.filter(
-      acc => acc.platform === "linkedin" && acc.isConnected && selectedAccounts.includes("linkedin")
-    ) || [];
-    
-    if (linkedinAccounts.length === 0 && selectedAccounts.includes("linkedin")) {
-      toast({ variant: "destructive", title: "Error", description: "No connected LinkedIn accounts found" });
+    if (selectedAccountIds.length === 0) {
+      toast({ variant: "destructive", title: "Error", description: "Please select at least one account to post to" });
       return;
     }
     
-    // For now, post to the first LinkedIn account (later we can support multiple)
-    if (selectedAccounts.includes("linkedin") && linkedinAccounts.length > 0) {
-      await postToLinkedInMutation.mutateAsync({
-        content: postText,
-        accountId: linkedinAccounts[0].id
+    // Capture content before posting to prevent clearing during loop
+    const contentToPost = postText.trim();
+    
+    // Get selected accounts
+    const selectedAccounts = allAccounts.filter(acc => selectedAccountIds.includes(acc.id));
+    const linkedinAccounts = selectedAccounts.filter(acc => acc.platform === "linkedin");
+    const otherAccounts = selectedAccounts.filter(acc => acc.platform !== "linkedin");
+    
+    // Post to LinkedIn accounts with better error handling
+    const postResults = await Promise.allSettled(
+      linkedinAccounts.map(account => 
+        postToLinkedInMutation.mutateAsync({
+          content: contentToPost,
+          accountId: account.id
+        }).then(() => ({ account, success: true }))
+          .catch(error => ({ account, success: false, error }))
+      )
+    );
+    
+    // Process results and show detailed feedback
+    const successful = postResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
+    const failed = postResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
+    
+    if (successful > 0) {
+      toast({
+        title: "Posts Published!",
+        description: `Successfully posted to ${successful} LinkedIn account${successful !== 1 ? 's' : ''}${failed > 0 ? `, ${failed} failed` : ''}.`
+      });
+      // Only clear the form after all posts are processed
+      setPostText("");
+      setSelectedAccountIds([]);
+    }
+    
+    if (failed > 0) {
+      toast({
+        variant: "destructive",
+        title: "Some Posts Failed",
+        description: `${failed} account${failed !== 1 ? 's' : ''} failed to post. Please try again.`
       });
     }
     
-    // TODO: Implement other platforms (Twitter, Instagram, Facebook)
-    const otherPlatforms = selectedAccounts.filter(p => p !== "linkedin");
-    if (otherPlatforms.length > 0) {
+    // Show message for other platforms
+    if (otherAccounts.length > 0) {
+      const otherPlatforms = Array.from(new Set(otherAccounts.map(acc => acc.platform)));
       toast({ 
         title: "Coming Soon", 
         description: `${otherPlatforms.join(", ")} integration will be available soon` 
@@ -111,17 +137,19 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
 
   const handleSchedulePost = () => {
     setIsScheduling(true);
-    console.log("Scheduling post for:", scheduledTime);
-    console.log("Selected accounts:", selectedAccounts);
-    console.log("Post content:", postText);
     
+    // TODO: Implement actual scheduling logic
     setTimeout(() => {
       setIsScheduling(false);
-      console.log("Post scheduled successfully");
+      toast({ 
+        title: "Post Scheduled", 
+        description: `Post scheduled for ${new Date(scheduledTime).toLocaleString()} to ${selectedAccountIds.length} account${selectedAccountIds.length !== 1 ? 's' : ''}` 
+      });
     }, 1500);
   };
 
-  const remainingChars = 280 - postText.length;
+  // LinkedIn allows up to 3000 characters
+  const remainingChars = 3000 - postText.length;
   const isOverLimit = remainingChars < 0;
 
   return (
@@ -163,43 +191,58 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
 
         {/* Account Selection */}
         <div className="space-y-2">
-          <h4 className="text-sm font-medium">Post to:</h4>
-          <div className="grid grid-cols-2 gap-2">
-            {connectedAccounts.map((account) => {
-              const config = platformConfig[account.platform];
-              const Icon = config.icon;
-              const isSelected = selectedAccounts.includes(account.platform);
-              
-              return (
-                <div
-                  key={account.platform}
-                  className="flex items-center space-x-2 p-2 rounded-md border hover-elevate"
-                  data-testid={`account-selector-${account.platform}`}
-                >
-                  <Checkbox
-                    id={account.platform}
-                    checked={isSelected}
-                    onCheckedChange={() => handleAccountToggle(account.platform)}
-                    disabled={!account.isConnected}
-                  />
-                  <div className="flex items-center gap-2">
-                    <Icon className={`h-4 w-4 ${config.color}`} />
-                    <label
-                      htmlFor={account.platform}
-                      className="text-sm font-medium cursor-pointer flex-1"
-                    >
-                      {config.name}
-                    </label>
-                    {!account.isConnected && (
-                      <Badge variant="outline" className="text-xs">
-                        Disconnected
+          <h4 className="text-sm font-medium">Post to accounts:</h4>
+          {accountsLoading ? (
+            <div className="flex items-center justify-center p-4 border rounded-md">
+              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              Loading your accounts...
+            </div>
+          ) : connectedAccounts.length === 0 ? (
+            <div className="p-4 border rounded-md text-center text-muted-foreground">
+              No connected accounts found. Please connect some accounts first.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {connectedAccounts.map((account) => {
+                const config = platformConfig[account.platform];
+                const Icon = config.icon;
+                const isSelected = selectedAccountIds.includes(account.id);
+                
+                return (
+                  <div
+                    key={account.id}
+                    className="flex items-center space-x-3 p-3 rounded-md border hover-elevate"
+                    data-testid={`account-selector-${account.id}`}
+                  >
+                    <Checkbox
+                      id={account.id}
+                      checked={isSelected}
+                      onCheckedChange={() => handleAccountToggle(account.id)}
+                    />
+                    <div className="flex items-center gap-2 flex-1">
+                      <Icon className={`h-4 w-4 ${config.color}`} />
+                      <div className="flex flex-col flex-1">
+                        <label
+                          htmlFor={account.id}
+                          className="text-sm font-medium cursor-pointer"
+                        >
+                          {account.accountName}
+                        </label>
+                        {account.metadata?.email && (
+                          <span className="text-xs text-muted-foreground">
+                            {account.metadata.email}
+                          </span>
+                        )}
+                      </div>
+                      <Badge variant="secondary" className="text-xs">
+                        {config.name}
                       </Badge>
-                    )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Scheduling Section */}
@@ -221,18 +264,27 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
         <div className="flex gap-2 pt-4">
           <Button
             onClick={handlePostNow}
-            disabled={!postText.trim() || selectedAccounts.length === 0 || isOverLimit}
+            disabled={!postText.trim() || selectedAccountIds.length === 0 || isOverLimit || postToLinkedInMutation.isPending}
             className="flex-1"
             data-testid="button-post-now"
           >
-            <Send className="h-4 w-4 mr-2" />
-            Post Now
+            {postToLinkedInMutation.isPending ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Posting...
+              </>
+            ) : (
+              <>
+                <Send className="h-4 w-4 mr-2" />
+                Post Now
+              </>
+            )}
           </Button>
           
           <Button
             variant="outline"
             onClick={handleSchedulePost}
-            disabled={!postText.trim() || !scheduledTime || selectedAccounts.length === 0 || isOverLimit || isScheduling}
+            disabled={!postText.trim() || !scheduledTime || selectedAccountIds.length === 0 || isOverLimit || isScheduling}
             className="flex-1"
             data-testid="button-schedule-post"
           >
@@ -242,17 +294,19 @@ export function PostComposer({ connectedAccounts }: PostComposerProps) {
         </div>
 
         {/* Selected Accounts Summary */}
-        {selectedAccounts.length > 0 && (
+        {selectedAccountIds.length > 0 && (
           <div className="pt-2 border-t">
             <p className="text-sm text-muted-foreground mb-2">
-              Posting to {selectedAccounts.length} account{selectedAccounts.length !== 1 ? 's' : ''}:
+              Posting to {selectedAccountIds.length} account{selectedAccountIds.length !== 1 ? 's' : ''}:
             </p>
             <div className="flex flex-wrap gap-1">
-              {selectedAccounts.map((platform) => {
-                const config = platformConfig[platform as keyof typeof platformConfig];
+              {selectedAccountIds.map((accountId) => {
+                const account = allAccounts.find(acc => acc.id === accountId);
+                if (!account) return null;
+                const config = platformConfig[account.platform];
                 return (
-                  <Badge key={platform} variant="secondary" className="text-xs">
-                    {config.name}
+                  <Badge key={accountId} variant="secondary" className="text-xs">
+                    {account.accountName} ({config.name})
                   </Badge>
                 );
               })}
