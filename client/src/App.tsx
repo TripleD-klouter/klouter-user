@@ -38,8 +38,14 @@ function Router() {
 }
 
 function AuthenticatedApp() {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const { user } = useUser();
+  
+  // Check if user has a current tenant
+  const { data: tenantData, isLoading: tenantLoading } = useQuery({
+    queryKey: ['/api/tenants/current'],
+    enabled: !!user?.id, // Only run when user is available
+  });
   
   // Custom sidebar width for social media management platform
   const style = {
@@ -49,6 +55,24 @@ function AuthenticatedApp() {
 
   // Check if we're on the onboarding page to hide sidebar
   const isOnboardingPage = location === "/onboarding";
+  
+  // Redirect to onboarding if user has no tenant (and not already on onboarding)
+  if (!tenantLoading && tenantData && (tenantData as any)?.tenant === null && !isOnboardingPage) {
+    setLocation("/onboarding");
+    return null; // Don't render anything while redirecting
+  }
+  
+  // Show loading state while checking tenant
+  if (tenantLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p>Loading your workspace...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (isOnboardingPage) {
     return (
