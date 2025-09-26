@@ -36,8 +36,23 @@ export const tenants = pgTable("tenants", {
   description: text("description"),
   tier: text("tier").notNull().default("basic"), // basic, premium, enterprise
   stripeCustomerId: text("stripe_customer_id"),
+  clerkOrgId: varchar("clerk_org_id").unique(), // Clerk organization ID
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+// Team Invitations table - tracks pending team invitations via Clerk
+export const teamInvitations = pgTable("team_invitations", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  clerkInvitationId: varchar("clerk_invitation_id").notNull().unique(),
+  email: varchar("email").notNull(),
+  roleKey: varchar("role_key").notNull(),
+  status: varchar("status").default("pending"), // pending, accepted, expired, cancelled
+  invitedBy: text("invited_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").default(sql`now()`),
+  expiresAt: timestamp("expires_at"),
+  acceptedAt: timestamp("accepted_at"),
 });
 
 // Permission System Tables
