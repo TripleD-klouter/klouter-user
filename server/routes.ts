@@ -2024,12 +2024,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       try {
+        const clerkRole = mapDatabaseRoleToClerk(roleKey);
+        console.log(`Creating invitation with role: ${roleKey} -> ${clerkRole}`);
+        console.log(`Organization ID: ${clerkOrgId}`);
+        
         // Create Clerk organization invitation
         const clerkInvitation = await clerkClient.organizations.createOrganizationInvitation({
           organizationId: clerkOrgId,
           inviterUserId: userId,
           emailAddress: email,
-          role: mapDatabaseRoleToClerk(roleKey),
+          role: clerkRole,
           redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5000'}/accept-invite/${tenantId}`,
           publicMetadata: {
             tenantId: tenantId,
