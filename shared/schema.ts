@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, unique } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, unique, uuid, inet } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -8,9 +8,23 @@ export const socialPlatformEnum = z.enum(["linkedin", "twitter", "instagram", "f
 export const postStatusEnum = z.enum(["draft", "scheduled", "published", "failed"]);
 export const billingTierEnum = z.enum(["basic", "premium", "enterprise"]);
 
+// Permission system enums
+export const featureCategoryEnum = z.enum(["posting", "analytics", "accounts", "team", "admin", "content", "compliance", "agency"]);
+export const auditEventTypeEnum = z.enum(["login", "permission_change", "data_access", "post_create", "user_invite", "role_change"]);
+export const contentRequestStatusEnum = z.enum(["pending", "generated", "approved", "rejected"]);
+export const approvalStatusEnum = z.enum(["pending", "approved", "rejected", "bypassed"]);
+export const consentTypeEnum = z.enum(["data_processing", "marketing", "analytics", "cookies"]);
+export const quotaTypeEnum = z.enum(["posts_per_month", "social_accounts", "team_members", "api_calls"]);
+
 export type SocialPlatform = z.infer<typeof socialPlatformEnum>;
 export type PostStatus = z.infer<typeof postStatusEnum>;
 export type BillingTier = z.infer<typeof billingTierEnum>;
+export type FeatureCategory = z.infer<typeof featureCategoryEnum>;
+export type AuditEventType = z.infer<typeof auditEventTypeEnum>;
+export type ContentRequestStatus = z.infer<typeof contentRequestStatusEnum>;
+export type ApprovalStatus = z.infer<typeof approvalStatusEnum>;
+export type ConsentType = z.infer<typeof consentTypeEnum>;
+export type QuotaType = z.infer<typeof quotaTypeEnum>;
 
 // Tenants table - represents organizations/companies (multi-tenant architecture)
 export const tenants = pgTable("tenants", {
@@ -26,12 +40,53 @@ export const tenants = pgTable("tenants", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
-// Tenant users table - links users to tenants with roles
+// Permission System Tables
+
+// Roles table - Defines user roles with permissions
+export const roles = pgTable("roles", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  roleKey: text("role_key").notNull().unique(), // tenant_admin, admin, posting_user, connect_only, viewer
+  roleName: text("role_name").notNull(),
+  roleDescription: text("role_description"),
+  isSystemRole: boolean("is_system_role").notNull().default(false),
+  tenantId: varchar("tenant_id").references(() => tenants.id, { onDelete: "cascade" }), // null for system roles
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+// Features table - Defines granular permissions/features
+export const features = pgTable("features", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  featureKey: text("feature_key").notNull().unique(),
+  featureName: text("feature_name").notNull(),
+  featureDescription: text("feature_description"),
+  category: text("category").notNull(), // posting, analytics, accounts, team, admin, content, compliance, agency
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+// Role Features table - Maps roles to features (many-to-many)
+export const roleFeatures = pgTable("role_features", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  roleId: uuid("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
+  featureId: uuid("feature_id").notNull().references(() => features.id, { onDelete: "cascade" }),
+  isGranted: boolean("is_granted").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueRoleFeature: unique().on(table.roleId, table.featureId),
+}));
+
+// Tenant users table - links users to tenants with role-based permissions
 export const tenantUsers = pgTable("tenant_users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  role: text("role").notNull().default("member"), // owner, admin, member
+  roleId: uuid("role_id").notNull().references(() => roles.id),
+  permissionsLastUpdated: timestamp("permissions_last_updated").default(sql`now()`),
+  isActive: boolean("is_active").notNull().default(true),
   invitedBy: text("invited_by").references(() => users.id),
   invitedAt: timestamp("invited_at"),
   joinedAt: timestamp("joined_at").default(sql`now()`),
@@ -113,9 +168,138 @@ export const subscriptions = pgTable("subscriptions", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
-// User role enum for tenant users
-export const userRoleEnum = z.enum(["owner", "admin", "member"]);
-export type UserRole = z.infer<typeof userRoleEnum>;
+// Multi-Tenant Architecture Tables
+
+// Tenant Hierarchy table - Support agency sub-tenants
+export const tenantHierarchy = pgTable("tenant_hierarchy", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  parentTenantId: varchar("parent_tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  childTenantId: varchar("child_tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  allocatedQuota: integer("allocated_quota").default(0),
+  usedQuota: integer("used_quota").default(0),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueHierarchy: unique().on(table.parentTenantId, table.childTenantId),
+}));
+
+// Subscription Quotas table - Quota management
+export const subscriptionQuotas = pgTable("subscription_quotas", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  quotaType: text("quota_type").notNull(), // posts_per_month, social_accounts, team_members, etc.
+  allocatedAmount: integer("allocated_amount").default(0),
+  usedAmount: integer("used_amount").default(0),
+  resetPeriod: text("reset_period").default("monthly"), // daily, weekly, monthly, yearly
+  notificationThresholds: integer("notification_thresholds").array().default(sql`ARRAY[75, 90, 100]`),
+  lastResetAt: timestamp("last_reset_at").default(sql`now()`),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueTenantQuota: unique().on(table.tenantId, table.quotaType),
+}));
+
+// Content and Approval System Tables
+
+// Content Requests table - External content integration
+export const contentRequests = pgTable("content_requests", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  criteriaJson: jsonb("criteria_json").notNull(),
+  externalServiceId: text("external_service_id"),
+  status: text("status").default("pending"), // pending, generated, approved, rejected
+  requestedAt: timestamp("requested_at").default(sql`now()`),
+  generatedAt: timestamp("generated_at"),
+  contentData: jsonb("content_data"), // Store the generated content
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+// Post Approvals table - Post approval workflow
+export const postApprovals = pgTable("post_approvals", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  postId: varchar("post_id").notNull().references(() => posts.id, { onDelete: "cascade" }),
+  contentRequestId: uuid("content_request_id").references(() => contentRequests.id, { onDelete: "set null" }),
+  approverId: text("approver_id").references(() => users.id, { onDelete: "set null" }),
+  status: text("status").default("pending"), // pending, approved, rejected, bypassed
+  approvedAt: timestamp("approved_at"),
+  bypassedBy: text("bypassed_by").references(() => users.id, { onDelete: "set null" }),
+  bypassReason: text("bypass_reason"),
+  approvalNotes: text("approval_notes"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+// Compliance and Audit System Tables
+
+// Comprehensive Audit Events table
+export const auditEvents = pgTable("audit_events", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  eventType: text("event_type").notNull(), // login, permission_change, data_access, post_create, etc.
+  resourceType: text("resource_type"), // user, post, social_account, tenant, etc.
+  resourceId: text("resource_id"), // ID of the affected resource
+  oldData: jsonb("old_data"), // Previous state (for updates)
+  newData: jsonb("new_data"), // New state (for creates/updates)
+  metadataJson: jsonb("metadata_json"), // Additional context
+  ipAddress: text("ip_address"), // Store as text for IPv4/IPv6 compatibility
+  userAgent: text("user_agent"),
+  complianceFlags: text("compliance_flags").array(), // Array of compliance-related flags
+  sessionId: text("session_id"),
+  timestamp: timestamp("timestamp").notNull().default(sql`now()`),
+});
+
+// Data Retention Policies table
+export const dataRetentionPolicies = pgTable("data_retention_policies", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  dataType: text("data_type").notNull(), // posts, audit_logs, user_data, etc.
+  retentionDays: integer("retention_days").notNull(),
+  deletionMethod: text("deletion_method").default("soft"), // soft, hard, anonymize
+  complianceBasis: text("compliance_basis"), // GDPR, CCPA, business_requirement, etc.
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueTenantDataType: unique().on(table.tenantId, table.dataType),
+}));
+
+// User Consents table - GDPR/CCPA compliance
+export const userConsents = pgTable("user_consents", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  consentType: text("consent_type").notNull(), // data_processing, marketing, analytics, etc.
+  grantedAt: timestamp("granted_at"),
+  withdrawnAt: timestamp("withdrawn_at"),
+  legalBasis: text("legal_basis"), // consent, contract, legitimate_interest, etc.
+  consentVersion: text("consent_version"), // Track version of consent terms
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+// Notification Settings table - For quota and compliance alerts
+export const notificationSettings = pgTable("notification_settings", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  notificationType: text("notification_type").notNull(), // quota_warning, compliance_alert, approval_required, etc.
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  deliveryMethods: text("delivery_methods").array().default(sql`ARRAY['email']`), // email, in_app, webhook
+  thresholdSettings: jsonb("threshold_settings"), // Custom thresholds per notification type
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueTenantUserNotification: unique().on(table.tenantId, table.userId, table.notificationType),
+}));
+
+// Permission system enums
+export const systemRoleEnum = z.enum(["tenant_admin", "admin", "posting_user", "connect_only", "viewer"]);
+export type SystemRole = z.infer<typeof systemRoleEnum>;
 
 // Insert schemas for new multi-tenant structure
 export const insertTenantSchema = createInsertSchema(tenants).pick({
@@ -127,10 +311,11 @@ export const insertTenantSchema = createInsertSchema(tenants).pick({
 });
 
 export const insertTenantUserSchema = createInsertSchema(tenantUsers).pick({
-  role: true,
+  roleId: true,
   invitedBy: true,
+  isActive: true,
 }).extend({
-  role: userRoleEnum,
+  roleId: z.string().uuid(),
 });
 
 export const insertUserSchema = createInsertSchema(users).pick({
@@ -181,13 +366,97 @@ export const insertSubscriptionSchema = createInsertSchema(subscriptions).pick({
 
 // Update schemas for partial updates
 export const updateTenantSchema = insertTenantSchema.partial();
+// Permission system insert schemas
+export const insertRoleSchema = createInsertSchema(roles).pick({
+  roleKey: true,
+  roleName: true,
+  roleDescription: true,
+  tenantId: true,
+}).extend({
+  roleKey: systemRoleEnum.optional(),
+});
+
+export const insertFeatureSchema = createInsertSchema(features).pick({
+  featureKey: true,
+  featureName: true,
+  featureDescription: true,
+  category: true,
+}).extend({
+  category: featureCategoryEnum,
+});
+
+export const insertRoleFeatureSchema = createInsertSchema(roleFeatures).pick({
+  roleId: true,
+  featureId: true,
+  isGranted: true,
+});
+
+export const insertContentRequestSchema = createInsertSchema(contentRequests).pick({
+  criteriaJson: true,
+  externalServiceId: true,
+}).extend({
+  status: contentRequestStatusEnum.optional(),
+});
+
+export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
+  postId: true,
+  contentRequestId: true,
+  bypassReason: true,
+  approvalNotes: true,
+}).extend({
+  status: approvalStatusEnum.optional(),
+});
+
+export const insertAuditEventSchema = createInsertSchema(auditEvents).pick({
+  eventType: true,
+  resourceType: true,
+  resourceId: true,
+  oldData: true,
+  newData: true,
+  metadataJson: true,
+  ipAddress: true,
+  userAgent: true,
+  sessionId: true,
+}).extend({
+  eventType: auditEventTypeEnum,
+});
+
+export const insertUserConsentSchema = createInsertSchema(userConsents).pick({
+  consentType: true,
+  legalBasis: true,
+  consentVersion: true,
+  ipAddress: true,
+  userAgent: true,
+}).extend({
+  consentType: consentTypeEnum,
+});
+
+export const insertSubscriptionQuotaSchema = createInsertSchema(subscriptionQuotas).pick({
+  quotaType: true,
+  allocatedAmount: true,
+  resetPeriod: true,
+  notificationThresholds: true,
+}).extend({
+  quotaType: quotaTypeEnum,
+});
+
 export const updateTenantUserSchema = insertTenantUserSchema.partial();
 export const updateUserSchema = insertUserSchema.partial();
 export const updateSocialAccountSchema = insertSocialAccountSchema.partial();
 export const updatePostSchema = insertPostSchema.partial();
 export const updateSubscriptionSchema = insertSubscriptionSchema.partial();
 
-// Types for new multi-tenant structure
+// Permission system update schemas
+export const updateRoleSchema = insertRoleSchema.partial();
+export const updateFeatureSchema = insertFeatureSchema.partial();
+export const updateRoleFeatureSchema = insertRoleFeatureSchema.partial();
+export const updateContentRequestSchema = insertContentRequestSchema.partial();
+export const updatePostApprovalSchema = insertPostApprovalSchema.partial();
+export const updateAuditEventSchema = insertAuditEventSchema.partial();
+export const updateUserConsentSchema = insertUserConsentSchema.partial();
+export const updateSubscriptionQuotaSchema = insertSubscriptionQuotaSchema.partial();
+
+// Types for multi-tenant structure
 export type InsertTenant = z.infer<typeof insertTenantSchema>;
 export type Tenant = typeof tenants.$inferSelect;
 export type UpdateTenant = z.infer<typeof updateTenantSchema>;
@@ -211,6 +480,47 @@ export type UpdatePost = z.infer<typeof updatePostSchema>;
 export type InsertSubscription = z.infer<typeof insertSubscriptionSchema>;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type UpdateSubscription = z.infer<typeof updateSubscriptionSchema>;
+
+// Permission System Types
+export type InsertRole = z.infer<typeof insertRoleSchema>;
+export type Role = typeof roles.$inferSelect;
+export type UpdateRole = z.infer<typeof updateRoleSchema>;
+
+export type InsertFeature = z.infer<typeof insertFeatureSchema>;
+export type Feature = typeof features.$inferSelect;
+export type UpdateFeature = z.infer<typeof updateFeatureSchema>;
+
+export type InsertRoleFeature = z.infer<typeof insertRoleFeatureSchema>;
+export type RoleFeature = typeof roleFeatures.$inferSelect;
+export type UpdateRoleFeature = z.infer<typeof updateRoleFeatureSchema>;
+
+// Multi-Tenant Architecture Types
+export type TenantHierarchy = typeof tenantHierarchy.$inferSelect;
+export type SubscriptionQuota = typeof subscriptionQuotas.$inferSelect;
+export type InsertSubscriptionQuota = z.infer<typeof insertSubscriptionQuotaSchema>;
+export type UpdateSubscriptionQuota = z.infer<typeof updateSubscriptionQuotaSchema>;
+
+// Content and Approval System Types
+export type InsertContentRequest = z.infer<typeof insertContentRequestSchema>;
+export type ContentRequest = typeof contentRequests.$inferSelect;
+export type UpdateContentRequest = z.infer<typeof updateContentRequestSchema>;
+
+export type InsertPostApproval = z.infer<typeof insertPostApprovalSchema>;
+export type PostApproval = typeof postApprovals.$inferSelect;
+export type UpdatePostApproval = z.infer<typeof updatePostApprovalSchema>;
+
+// Compliance and Audit System Types
+export type InsertAuditEvent = z.infer<typeof insertAuditEventSchema>;
+export type AuditEvent = typeof auditEvents.$inferSelect;
+export type UpdateAuditEvent = z.infer<typeof updateAuditEventSchema>;
+
+export type DataRetentionPolicy = typeof dataRetentionPolicies.$inferSelect;
+
+export type InsertUserConsent = z.infer<typeof insertUserConsentSchema>;
+export type UserConsent = typeof userConsents.$inferSelect;
+export type UpdateUserConsent = z.infer<typeof updateUserConsentSchema>;
+
+export type NotificationSetting = typeof notificationSettings.$inferSelect;
 
 // Tier limits configuration (updated for multi-tenant)
 export const TIER_LIMITS = {

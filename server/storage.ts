@@ -3,6 +3,15 @@ import {
   socialAccounts, 
   posts, 
   subscriptions,
+  tenantUsers,
+  roles,
+  features,
+  roleFeatures,
+  auditEvents,
+  contentRequests,
+  postApprovals,
+  subscriptionQuotas,
+  userConsents,
   type User, 
   type InsertUser,
   type SocialAccount,
@@ -11,11 +20,28 @@ import {
   type InsertPost,
   type Subscription,
   type InsertSubscription,
+  type TenantUser,
+  type InsertTenantUser,
+  type Role,
+  type InsertRole,
+  type Feature,
+  type InsertFeature,
+  type RoleFeature,
+  type InsertAuditEvent,
+  type AuditEvent,
+  type ContentRequest,
+  type InsertContentRequest,
+  type PostApproval,
+  type InsertPostApproval,
+  type SubscriptionQuota,
+  type InsertSubscriptionQuota,
+  type UserConsent,
+  type InsertUserConsent,
   type SocialPlatform,
   type BillingTier
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 
 // Storage interface for all database operations
 export interface IStorage {
@@ -45,6 +71,56 @@ export interface IStorage {
   getSubscription(tenantId: string): Promise<Subscription | undefined>;
   createSubscription(subscription: InsertSubscription & { tenantId: string; userId: string }): Promise<Subscription>;
   updateSubscription(id: string, updates: Partial<Subscription>): Promise<Subscription | undefined>;
+
+  // Permission System Operations
+  
+  // Tenant User operations
+  getTenantUser(tenantId: string, userId: string): Promise<TenantUser | undefined>;
+  getTenantUsers(tenantId: string): Promise<TenantUser[]>;
+  createTenantUser(tenantUser: InsertTenantUser & { tenantId: string; userId: string }): Promise<TenantUser>;
+  updateTenantUser(id: string, updates: Partial<TenantUser>): Promise<TenantUser | undefined>;
+  deleteTenantUser(id: string): Promise<boolean>;
+  
+  // Role operations
+  getRoles(tenantId?: string): Promise<Role[]>;
+  getRole(id: string): Promise<Role | undefined>;
+  getRoleByKey(roleKey: string, tenantId?: string): Promise<Role | undefined>;
+  createRole(role: InsertRole): Promise<Role>;
+  updateRole(id: string, updates: Partial<Role>): Promise<Role | undefined>;
+  
+  // Feature operations
+  getFeatures(): Promise<Feature[]>;
+  getFeature(id: string): Promise<Feature | undefined>;
+  getFeatureByKey(featureKey: string): Promise<Feature | undefined>;
+  
+  // Role-Feature operations
+  getRoleFeatures(roleId: string): Promise<RoleFeature[]>;
+  getUserPermissions(tenantId: string, userId: string): Promise<string[]>;
+  hasPermission(tenantId: string, userId: string, featureKey: string): Promise<boolean>;
+  
+  // Audit operations
+  createAuditEvent(event: InsertAuditEvent & { tenantId: string }): Promise<AuditEvent>;
+  getAuditEvents(tenantId: string, filters?: { eventType?: string; userId?: string; limit?: number }): Promise<AuditEvent[]>;
+  
+  // Content and Approval operations
+  createContentRequest(request: InsertContentRequest & { tenantId: string; userId: string }): Promise<ContentRequest>;
+  getContentRequests(tenantId: string, userId?: string): Promise<ContentRequest[]>;
+  updateContentRequest(id: string, updates: Partial<ContentRequest>): Promise<ContentRequest | undefined>;
+  
+  createPostApproval(approval: InsertPostApproval): Promise<PostApproval>;
+  getPostApprovals(tenantId: string, status?: string): Promise<PostApproval[]>;
+  updatePostApproval(id: string, updates: Partial<PostApproval>): Promise<PostApproval | undefined>;
+  
+  // Quota operations
+  getSubscriptionQuotas(tenantId: string): Promise<SubscriptionQuota[]>;
+  getSubscriptionQuota(tenantId: string, quotaType: string): Promise<SubscriptionQuota | undefined>;
+  createSubscriptionQuota(quota: InsertSubscriptionQuota & { tenantId: string }): Promise<SubscriptionQuota>;
+  updateSubscriptionQuota(id: string, updates: Partial<SubscriptionQuota>): Promise<SubscriptionQuota | undefined>;
+  
+  // Consent operations
+  getUserConsents(userId: string, tenantId: string): Promise<UserConsent[]>;
+  createUserConsent(consent: InsertUserConsent & { userId: string; tenantId: string }): Promise<UserConsent>;
+  updateUserConsent(id: string, updates: Partial<UserConsent>): Promise<UserConsent | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -222,6 +298,340 @@ export class DatabaseStorage implements IStorage {
       .where(eq(subscriptions.id, id))
       .returning();
     return subscription || undefined;
+  }
+
+  // Permission System Operations
+  
+  // Tenant User operations
+  async getTenantUser(tenantId: string, userId: string): Promise<TenantUser | undefined> {
+    const [tenantUser] = await db
+      .select()
+      .from(tenantUsers)
+      .where(and(
+        eq(tenantUsers.tenantId, tenantId),
+        eq(tenantUsers.userId, userId)
+      ));
+    return tenantUser || undefined;
+  }
+
+  async getTenantUsers(tenantId: string): Promise<TenantUser[]> {
+    return await db
+      .select()
+      .from(tenantUsers)
+      .where(eq(tenantUsers.tenantId, tenantId))
+      .orderBy(desc(tenantUsers.createdAt));
+  }
+
+  async createTenantUser(tenantUser: InsertTenantUser & { tenantId: string; userId: string }): Promise<TenantUser> {
+    const [newTenantUser] = await db
+      .insert(tenantUsers)
+      .values(tenantUser)
+      .returning();
+    return newTenantUser;
+  }
+
+  async updateTenantUser(id: string, updates: Partial<TenantUser>): Promise<TenantUser | undefined> {
+    const [tenantUser] = await db
+      .update(tenantUsers)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(tenantUsers.id, id))
+      .returning();
+    return tenantUser || undefined;
+  }
+
+  async deleteTenantUser(id: string): Promise<boolean> {
+    const result = await db
+      .delete(tenantUsers)
+      .where(eq(tenantUsers.id, id))
+      .returning({ id: tenantUsers.id });
+    return result.length > 0;
+  }
+
+  // Role operations
+  async getRoles(tenantId?: string): Promise<Role[]> {
+    const conditions = tenantId 
+      ? [eq(roles.tenantId, tenantId)]
+      : [eq(roles.isSystemRole, true)];
+    
+    return await db
+      .select()
+      .from(roles)
+      .where(and(...conditions, eq(roles.isActive, true)))
+      .orderBy(roles.roleName);
+  }
+
+  async getRole(id: string): Promise<Role | undefined> {
+    const [role] = await db.select().from(roles).where(eq(roles.id, id));
+    return role || undefined;
+  }
+
+  async getRoleByKey(roleKey: string, tenantId?: string): Promise<Role | undefined> {
+    const conditions = [eq(roles.roleKey, roleKey)];
+    if (tenantId) {
+      conditions.push(eq(roles.tenantId, tenantId));
+    } else {
+      conditions.push(eq(roles.isSystemRole, true));
+    }
+    
+    const [role] = await db
+      .select()
+      .from(roles)
+      .where(and(...conditions));
+    return role || undefined;
+  }
+
+  async createRole(role: InsertRole): Promise<Role> {
+    const [newRole] = await db
+      .insert(roles)
+      .values({
+        roleKey: role.roleKey!,
+        roleName: role.roleName,
+        roleDescription: role.roleDescription || null,
+        tenantId: role.tenantId || null,
+      })
+      .returning();
+    return newRole;
+  }
+
+  async updateRole(id: string, updates: Partial<Role>): Promise<Role | undefined> {
+    const [role] = await db
+      .update(roles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(roles.id, id))
+      .returning();
+    return role || undefined;
+  }
+
+  // Feature operations
+  async getFeatures(): Promise<Feature[]> {
+    return await db
+      .select()
+      .from(features)
+      .where(eq(features.isActive, true))
+      .orderBy(features.category, features.featureName);
+  }
+
+  async getFeature(id: string): Promise<Feature | undefined> {
+    const [feature] = await db.select().from(features).where(eq(features.id, id));
+    return feature || undefined;
+  }
+
+  async getFeatureByKey(featureKey: string): Promise<Feature | undefined> {
+    const [feature] = await db
+      .select()
+      .from(features)
+      .where(eq(features.featureKey, featureKey));
+    return feature || undefined;
+  }
+
+  // Role-Feature operations
+  async getRoleFeatures(roleId: string): Promise<RoleFeature[]> {
+    return await db
+      .select()
+      .from(roleFeatures)
+      .where(and(
+        eq(roleFeatures.roleId, roleId),
+        eq(roleFeatures.isGranted, true)
+      ));
+  }
+
+  async getUserPermissions(tenantId: string, userId: string): Promise<string[]> {
+    // Get user's role and return their granted feature keys
+    const result = await db
+      .select({
+        featureKey: features.featureKey
+      })
+      .from(tenantUsers)
+      .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+      .innerJoin(roleFeatures, eq(roles.id, roleFeatures.roleId))
+      .innerJoin(features, eq(roleFeatures.featureId, features.id))
+      .where(and(
+        eq(tenantUsers.tenantId, tenantId),
+        eq(tenantUsers.userId, userId),
+        eq(tenantUsers.isActive, true),
+        eq(roleFeatures.isGranted, true),
+        eq(features.isActive, true)
+      ));
+    
+    return result.map(r => r.featureKey);
+  }
+
+  async hasPermission(tenantId: string, userId: string, featureKey: string): Promise<boolean> {
+    const permissions = await this.getUserPermissions(tenantId, userId);
+    return permissions.includes(featureKey);
+  }
+
+  // Audit operations
+  async createAuditEvent(event: InsertAuditEvent & { tenantId: string }): Promise<AuditEvent> {
+    const [newEvent] = await db
+      .insert(auditEvents)
+      .values(event)
+      .returning();
+    return newEvent;
+  }
+
+  async getAuditEvents(tenantId: string, filters?: { eventType?: string; userId?: string; limit?: number }): Promise<AuditEvent[]> {
+    const conditions = [eq(auditEvents.tenantId, tenantId)];
+    
+    if (filters?.eventType) {
+      conditions.push(eq(auditEvents.eventType, filters.eventType));
+    }
+    if (filters?.userId) {
+      conditions.push(eq(auditEvents.userId, filters.userId));
+    }
+    
+    const query = db
+      .select()
+      .from(auditEvents)
+      .where(and(...conditions))
+      .orderBy(desc(auditEvents.timestamp));
+    
+    if (filters?.limit) {
+      return await query.limit(filters.limit);
+    }
+    
+    return await query;
+  }
+
+  // Content and Approval operations
+  async createContentRequest(request: InsertContentRequest & { tenantId: string; userId: string }): Promise<ContentRequest> {
+    const [newRequest] = await db
+      .insert(contentRequests)
+      .values(request)
+      .returning();
+    return newRequest;
+  }
+
+  async getContentRequests(tenantId: string, userId?: string): Promise<ContentRequest[]> {
+    const conditions = [eq(contentRequests.tenantId, tenantId)];
+    if (userId) {
+      conditions.push(eq(contentRequests.userId, userId));
+    }
+    
+    return await db
+      .select()
+      .from(contentRequests)
+      .where(and(...conditions))
+      .orderBy(desc(contentRequests.createdAt));
+  }
+
+  async updateContentRequest(id: string, updates: Partial<ContentRequest>): Promise<ContentRequest | undefined> {
+    const [request] = await db
+      .update(contentRequests)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(contentRequests.id, id))
+      .returning();
+    return request || undefined;
+  }
+
+  async createPostApproval(approval: InsertPostApproval): Promise<PostApproval> {
+    const [newApproval] = await db
+      .insert(postApprovals)
+      .values(approval)
+      .returning();
+    return newApproval;
+  }
+
+  async getPostApprovals(tenantId: string, status?: string): Promise<PostApproval[]> {
+    // Join with posts to filter by tenantId
+    const conditions = [eq(posts.tenantId, tenantId)];
+    if (status) {
+      conditions.push(eq(postApprovals.status, status));
+    }
+    
+    return await db
+      .select({
+        id: postApprovals.id,
+        postId: postApprovals.postId,
+        contentRequestId: postApprovals.contentRequestId,
+        approverId: postApprovals.approverId,
+        status: postApprovals.status,
+        approvedAt: postApprovals.approvedAt,
+        bypassedBy: postApprovals.bypassedBy,
+        bypassReason: postApprovals.bypassReason,
+        approvalNotes: postApprovals.approvalNotes,
+        createdAt: postApprovals.createdAt,
+        updatedAt: postApprovals.updatedAt
+      })
+      .from(postApprovals)
+      .innerJoin(posts, eq(postApprovals.postId, posts.id))
+      .where(and(...conditions))
+      .orderBy(desc(postApprovals.createdAt));
+  }
+
+  async updatePostApproval(id: string, updates: Partial<PostApproval>): Promise<PostApproval | undefined> {
+    const [approval] = await db
+      .update(postApprovals)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(postApprovals.id, id))
+      .returning();
+    return approval || undefined;
+  }
+
+  // Quota operations
+  async getSubscriptionQuotas(tenantId: string): Promise<SubscriptionQuota[]> {
+    return await db
+      .select()
+      .from(subscriptionQuotas)
+      .where(eq(subscriptionQuotas.tenantId, tenantId))
+      .orderBy(subscriptionQuotas.quotaType);
+  }
+
+  async getSubscriptionQuota(tenantId: string, quotaType: string): Promise<SubscriptionQuota | undefined> {
+    const [quota] = await db
+      .select()
+      .from(subscriptionQuotas)
+      .where(and(
+        eq(subscriptionQuotas.tenantId, tenantId),
+        eq(subscriptionQuotas.quotaType, quotaType)
+      ));
+    return quota || undefined;
+  }
+
+  async createSubscriptionQuota(quota: InsertSubscriptionQuota & { tenantId: string }): Promise<SubscriptionQuota> {
+    const [newQuota] = await db
+      .insert(subscriptionQuotas)
+      .values(quota)
+      .returning();
+    return newQuota;
+  }
+
+  async updateSubscriptionQuota(id: string, updates: Partial<SubscriptionQuota>): Promise<SubscriptionQuota | undefined> {
+    const [quota] = await db
+      .update(subscriptionQuotas)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(subscriptionQuotas.id, id))
+      .returning();
+    return quota || undefined;
+  }
+
+  // Consent operations
+  async getUserConsents(userId: string, tenantId: string): Promise<UserConsent[]> {
+    return await db
+      .select()
+      .from(userConsents)
+      .where(and(
+        eq(userConsents.userId, userId),
+        eq(userConsents.tenantId, tenantId)
+      ))
+      .orderBy(desc(userConsents.createdAt));
+  }
+
+  async createUserConsent(consent: InsertUserConsent & { userId: string; tenantId: string }): Promise<UserConsent> {
+    const [newConsent] = await db
+      .insert(userConsents)
+      .values(consent)
+      .returning();
+    return newConsent;
+  }
+
+  async updateUserConsent(id: string, updates: Partial<UserConsent>): Promise<UserConsent | undefined> {
+    const [consent] = await db
+      .update(userConsents)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(userConsents.id, id))
+      .returning();
+    return consent || undefined;
   }
 }
 
