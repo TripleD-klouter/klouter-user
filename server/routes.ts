@@ -312,6 +312,117 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ error: "Failed to create tenant" });
     }
   });
+
+  // Migration endpoint for existing tenants to create Clerk organizations
+  app.post("/api/tenants/migrate-organizations", authenticateClerk, async (req, res) => {
+    try {
+      // Only allow tenant admins to run migration
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      const hasPermission = await storage.hasPermission(tenantId, req.user!.id, "manage_tenant");
+
+      if (!hasPermission) {
+        return res.status(403).json({ error: "Access denied - insufficient permissions" });
+      }
+
+      // Get all tenants without Clerk organizations
+      const tenantsToMigrate = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.clerkOrgId, null));
+
+      const migrationResults = [];
+
+      for (const tenant of tenantsToMigrate) {
+        try {
+          // Create Clerk organization for this tenant
+          const organization = await clerkClient.organizations.createOrganization({
+            name: tenant.name || `Organization ${tenant.id}`,
+            slug: `tenant-${tenant.id}`,
+            publicMetadata: { 
+              tenantId: tenant.id,
+              isKlouterTenant: true
+            }
+          });
+
+          // Update tenant with Clerk organization ID
+          await db
+            .update(tenants)
+            .set({ clerkOrgId: organization.id })
+            .where(eq(tenants.id, tenant.id));
+
+          // Find the tenant admin for this tenant and add them to the organization
+          const tenantAdmin = await db
+            .select({
+              userId: tenantUsers.userId
+            })
+            .from(tenantUsers)
+            .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+            .where(
+              and(
+                eq(tenantUsers.tenantId, tenant.id),
+                eq(roles.roleKey, "tenant_admin"),
+                eq(tenantUsers.isActive, true)
+              )
+            )
+            .limit(1);
+
+          if (tenantAdmin.length > 0) {
+            try {
+              await clerkClient.organizations.createOrganizationMembership({
+                organizationId: organization.id,
+                userId: tenantAdmin[0].userId,
+                role: 'org:tenant_admin'
+              });
+            } catch (membershipError) {
+              console.error(`Error adding admin to organization ${organization.id}:`, membershipError);
+            }
+          }
+
+          migrationResults.push({
+            tenantId: tenant.id,
+            tenantName: tenant.name,
+            organizationId: organization.id,
+            status: 'success'
+          });
+
+          console.log(`Successfully migrated tenant ${tenant.id} to Clerk organization ${organization.id}`);
+          
+        } catch (error) {
+          console.error(`Error migrating tenant ${tenant.id}:`, error);
+          migrationResults.push({
+            tenantId: tenant.id,
+            tenantName: tenant.name,
+            status: 'error',
+            error: error.message
+          });
+        }
+      }
+
+      res.json({
+        message: `Migration completed. Processed ${tenantsToMigrate.length} tenants`,
+        results: migrationResults,
+        summary: {
+          total: tenantsToMigrate.length,
+          successful: migrationResults.filter(r => r.status === 'success').length,
+          failed: migrationResults.filter(r => r.status === 'error').length
+        }
+      });
+
+    } catch (error) {
+      console.error("Migration error:", error);
+      res.status(500).json({ error: "Failed to migrate tenants" });
+    }
+  });
   
   app.get("/api/tenants/current", authenticateClerk, async (req, res) => {
     try {
