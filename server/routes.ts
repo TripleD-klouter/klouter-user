@@ -1936,11 +1936,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .where(eq(tenants.id, tenantId))
         .limit(1);
 
-      if (!tenant.length || !tenant[0].clerkOrgId) {
-        return res.status(400).json({ error: "Tenant organization not found. Please contact support." });
+      if (!tenant.length) {
+        return res.status(400).json({ error: "Tenant not found." });
       }
 
-      const clerkOrgId = tenant[0].clerkOrgId;
+      let clerkOrgId = tenant[0].clerkOrgId;
+
+      // If tenant doesn't have a Clerk organization, create one automatically
+      if (!clerkOrgId) {
+        try {
+          console.log(`Creating Clerk organization for tenant ${tenantId}`);
+          
+          const organization = await clerkClient.organizations.createOrganization({
+            name: tenant[0].name || `Organization ${tenant[0].id}`,
+            slug: `tenant-${tenant[0].id}`,
+            publicMetadata: { 
+              tenantId: tenant[0].id,
+              isKlouterTenant: true
+            }
+          });
+
+          // Update tenant with Clerk organization ID
+          await db
+            .update(tenants)
+            .set({ clerkOrgId: organization.id })
+            .where(eq(tenants.id, tenantId));
+
+          // Add the current user (who is likely the tenant admin) to the organization
+          try {
+            await clerkClient.organizations.createOrganizationMembership({
+              organizationId: organization.id,
+              userId: userId,
+              role: 'org:tenant_admin'
+            });
+          } catch (membershipError) {
+            console.error(`Error adding user to organization ${organization.id}:`, membershipError);
+            // Continue even if membership creation fails
+          }
+
+          clerkOrgId = organization.id;
+          console.log(`Successfully created organization ${organization.id} for tenant ${tenantId}`);
+
+        } catch (orgError) {
+          console.error("Error creating Clerk organization:", orgError);
+          return res.status(500).json({ error: "Failed to create organization. Please try again." });
+        }
+      }
+
+      // clerkOrgId is now set above
 
       // Get the role
       const role = await storage.getRoleByKey(roleKey);
