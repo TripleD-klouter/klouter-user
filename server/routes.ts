@@ -43,18 +43,17 @@ const clerkClient = createClerkClient({
 });
 
 // Role mapping between database roles and Clerk organization roles
-// Temporarily using built-in Clerk roles to test the system
 const ROLE_MAPPING = {
-  'tenant_admin': 'org:admin',
-  'admin': 'org:admin',
-  'posting_user': 'org:member',
-  'connect_only': 'org:member',
-  'viewer': 'org:member'
+  'tenant_admin': 'org:tenant_admin',
+  'admin': 'org:system_admin',
+  'posting_user': 'org:posting_user',
+  'connect_only': 'org:connect_only',
+  'viewer': 'org:tenant_viewer'
 } as const;
 
 // Helper function to map database role to Clerk role
 function mapDatabaseRoleToClerk(roleKey: string): string {
-  return ROLE_MAPPING[roleKey as keyof typeof ROLE_MAPPING] || 'org:member';
+  return ROLE_MAPPING[roleKey as keyof typeof ROLE_MAPPING] || 'org:tenant_viewer';
 }
 
 // Helper function to map Clerk role to database role
@@ -2028,6 +2027,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const clerkRole = mapDatabaseRoleToClerk(roleKey);
         console.log(`Creating invitation with role: ${roleKey} -> ${clerkRole}`);
         console.log(`Organization ID: ${clerkOrgId}`);
+        
+        // Debug: Check organization details
+        try {
+          const orgDetails = await clerkClient.organizations.getOrganization(clerkOrgId);
+          console.log(`Organization details:`, {
+            id: orgDetails.id,
+            name: orgDetails.name,
+            slug: orgDetails.slug,
+            membersCount: orgDetails.membersCount
+          });
+        } catch (debugError) {
+          console.error(`Cannot get organization details:`, debugError);
+        }
         
         // Create Clerk organization invitation
         const clerkInvitation = await clerkClient.organizations.createOrganizationInvitation({
