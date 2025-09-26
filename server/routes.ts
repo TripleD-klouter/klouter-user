@@ -14,7 +14,6 @@ import {
   updatePostSchema,
   TIER_LIMITS,
   socialPlatformEnum,
-  userRoleEnum,
   type SocialPlatform,
   type BillingTier,
   type Tenant,
@@ -253,12 +252,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const newTenants = await db.insert(tenants).values(tenantData).returning();
       const newTenant = newTenants[0];
       
-      // Make current user the owner of this tenant
-      await db.insert(tenantUsers).values({
-        tenantId: newTenant.id,
-        userId: req.user!.id,
-        role: "owner",
-      });
+      // Make current user the owner of this tenant (use tenant_admin role)
+      const tenantAdminRole = await storage.getRoleByKey("tenant_admin");
+      if (tenantAdminRole) {
+        await db.insert(tenantUsers).values({
+          tenantId: newTenant.id,
+          userId: req.user!.id,
+          roleId: tenantAdminRole.id,
+        });
+      }
       
       // Update user's current tenant
       await db
