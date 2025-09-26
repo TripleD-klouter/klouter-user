@@ -40,6 +40,26 @@ import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types
 const clerkClient = createClerkClient({ 
   secretKey: process.env.CLERK_SECRET_KEY 
 });
+
+// Role mapping between database roles and Clerk organization roles
+const ROLE_MAPPING = {
+  'tenant_admin': 'org:tenant_admin',
+  'admin': 'org:admin',
+  'posting_user': 'org:posting_user',
+  'connect_only': 'org:connect_only',
+  'viewer': 'org:viewer'
+} as const;
+
+// Helper function to map database role to Clerk role
+function mapDatabaseRoleToClerk(roleKey: string): string {
+  return ROLE_MAPPING[roleKey as keyof typeof ROLE_MAPPING] || 'org:viewer';
+}
+
+// Helper function to map Clerk role to database role
+function mapClerkRoleToDatabase(clerkRole: string): string {
+  const entry = Object.entries(ROLE_MAPPING).find(([_, clerkRoleValue]) => clerkRoleValue === clerkRole);
+  return entry ? entry[0] : 'viewer';
+}
 import { 
   generateLinkedInAuthUrl, 
   exchangeCodeForToken, 
@@ -56,7 +76,7 @@ import {
 } from './objectStorage';
 import { ObjectPermission } from './objectAcl';
 import { db } from './db';
-import { eq, and, or } from 'drizzle-orm';
+import { eq, and, or, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 // Direct Stripe integration approach (removed complex sync engine)
 
@@ -338,7 +358,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantsToMigrate = await db
         .select()
         .from(tenants)
-        .where(eq(tenants.clerkOrgId, null));
+        .where(isNull(tenants.clerkOrgId));
 
       const migrationResults = [];
 
@@ -403,7 +423,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             tenantId: tenant.id,
             tenantName: tenant.name,
             status: 'error',
-            error: error.message
+            error: error instanceof Error ? error.message : String(error)
           });
         }
       }
