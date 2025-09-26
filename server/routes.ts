@@ -2167,8 +2167,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         // Revoke the Clerk invitation
         await clerkClient.invitations.revokeInvitation(invitation[0].clerkInvitationId);
-      } catch (clerkError) {
-        console.error("Error revoking Clerk invitation:", clerkError);
+        console.log(`Successfully revoked Clerk invitation ${invitation[0].clerkInvitationId}`);
+      } catch (clerkError: any) {
+        // If invitation not found (404), that's fine - it's already gone
+        if (clerkError?.status === 404 || clerkError?.errors?.[0]?.code === 'resource_not_found') {
+          console.log(`Clerk invitation ${invitation[0].clerkInvitationId} already removed or expired`);
+        } else {
+          console.error("Error revoking Clerk invitation:", clerkError);
+        }
         // Continue even if Clerk revocation fails - we'll still cancel it in our DB
       }
 
