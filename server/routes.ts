@@ -1729,7 +1729,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantId = user[0].currentTenantId;
 
       // Check if user has permission to invite team members
-      const hasPermission = await storage.hasPermission(userId, "invite_team_members", tenantId);
+      const hasPermission = await storage.hasPermission(userId, "invite_users", tenantId);
       if (!hasPermission) {
         return res.status(403).json({ error: "You don't have permission to invite team members" });
       }
