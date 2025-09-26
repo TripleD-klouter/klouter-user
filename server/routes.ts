@@ -2030,8 +2030,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
         // Debug: Check organization details and available roles
         try {
-          const orgDetails = await clerkClient.organizations.getOrganization({
-            organizationId: clerkOrgId
+          const orgDetails = await clerkClient.organizations.getOrganization({ 
+            organizationId: clerkOrgId 
           });
           console.log(`Organization details:`, {
             id: orgDetails.id,
@@ -2042,12 +2042,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           
           // Check if user can access this org
           const membershipList = await clerkClient.organizations.getOrganizationMembershipList({
-            organizationId: clerkOrgId,
-            userId: [userId]
+            organizationId: clerkOrgId
           });
           console.log(`User membership count:`, membershipList.totalCount);
-          if (membershipList.data.length > 0) {
-            console.log(`User role:`, membershipList.data[0].role);
+          const userMembership = membershipList.data.find(m => m.publicUserData?.userId === userId);
+          if (userMembership) {
+            console.log(`User role:`, userMembership.role);
+          } else {
+            console.log(`User not found in organization members`);
           }
           
         } catch (debugError: any) {
