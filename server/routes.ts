@@ -1729,7 +1729,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantId = user[0].currentTenantId;
 
       // Check if user has permission to invite team members
-      const hasPermission = await storage.hasPermission(userId, "invite_users", tenantId);
+      const hasPermission = await storage.hasPermission(tenantId, userId, "invite_users");
       if (!hasPermission) {
         return res.status(403).json({ error: "You don't have permission to invite team members" });
       }
@@ -1799,7 +1799,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantId = user[0].currentTenantId;
 
       // Check permission
-      const hasPermission = await storage.hasPermission(userId, "manage_team_members", tenantId);
+      const hasPermission = await storage.hasPermission(tenantId, userId, "manage_team_members");
       if (!hasPermission) {
         return res.status(403).json({ error: "You don't have permission to manage team members" });
       }
@@ -1856,7 +1856,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantId = user[0].currentTenantId;
 
       // Check permission
-      const hasPermission = await storage.hasPermission(userId, "manage_team_members", tenantId);
+      const hasPermission = await storage.hasPermission(tenantId, userId, "manage_team_members");
       if (!hasPermission) {
         return res.status(403).json({ error: "You don't have permission to manage team members" });
       }
