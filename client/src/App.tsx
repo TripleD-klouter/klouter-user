@@ -1,29 +1,173 @@
-// Minimal App.tsx for debugging
-console.log('App.tsx loading...');
+import { Switch, Route } from "wouter";
+import { queryClient } from "./lib/queryClient";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/AppSidebar";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import Dashboard from "@/pages/Dashboard";
+import Compose from "@/pages/Compose";
+import Calendar from "@/pages/Calendar";
+import Analytics from "@/pages/Analytics";
+import Team from "@/pages/Team";
+import Settings from "@/pages/Settings";
+import SocialAccounts from "@/pages/SocialAccounts";
+import Billing from "@/pages/Billing";
+import Onboarding from "@/pages/Onboarding";
+import NotFound from "@/pages/not-found";
+import { useLocation } from "wouter";
+import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn } from "@clerk/clerk-react";
+import { useQuery } from "@tanstack/react-query";
 
-function App() {
-  console.log('App component rendering...');
-  
+function Router() {
   return (
-    <div style={{ 
-      padding: '20px', 
-      backgroundColor: 'lightblue', 
-      minHeight: '100vh',
-      fontFamily: 'Arial, sans-serif'
-    }}>
-      <h1 style={{ color: 'darkblue', fontSize: '24px' }}>
-        SocialConnect - Debug Mode
-      </h1>
-      <p style={{ color: 'black', fontSize: '16px' }}>
-        ✅ React is working!
-      </p>
-      <p style={{ color: 'black', fontSize: '14px' }}>
-        Current time: {new Date().toLocaleTimeString()}
-      </p>
-    </div>
+    <Switch>
+      <Route path="/" component={Dashboard} />
+      <Route path="/compose" component={Compose} />
+      <Route path="/calendar" component={Calendar} />
+      <Route path="/analytics" component={Analytics} />
+      <Route path="/team" component={Team} />
+      <Route path="/settings" component={Settings} />
+      <Route path="/accounts/:platform" component={SocialAccounts} />
+      <Route path="/billing" component={Billing} />
+      <Route path="/onboarding" component={Onboarding} />
+      <Route component={NotFound} />
+    </Switch>
   );
 }
 
-console.log('App.tsx loaded, exporting App component');
+function AuthenticatedApp() {
+  const [location, setLocation] = useLocation();
+  const { user } = useUser();
+  
+  // Check if user has a current tenant
+  const { data: tenantData, isLoading: tenantLoading } = useQuery({
+    queryKey: ['/api/tenants/current'],
+    enabled: !!user?.id, // Only run when user is available
+  });
+
+  // If user doesn't have a tenant, redirect to onboarding
+  if (!tenantLoading && !tenantData?.tenant && location !== '/onboarding') {
+    setLocation('/onboarding');
+    return null;
+  }
+
+  // If user has completed onboarding but is on onboarding page, redirect to home
+  if (!tenantLoading && tenantData?.tenant && location === '/onboarding') {
+    setLocation('/');
+    return null;
+  }
+
+  const sidebarStyle = {
+    "--sidebar-width": "20rem",
+    "--sidebar-width-icon": "4rem",
+  };
+
+  return (
+    <SidebarProvider style={sidebarStyle as React.CSSProperties}>
+      <div className="flex h-screen w-full">
+        <AppSidebar />
+        <div className="flex flex-col flex-1">
+          <header className="flex items-center justify-between p-2 border-b">
+            <SidebarTrigger data-testid="button-sidebar-toggle" />
+            <div className="flex items-center space-x-2">
+              <ThemeToggle />
+            </div>
+          </header>
+          <main className="flex-1 overflow-hidden">
+            <Router />
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  );
+}
+
+function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
+  const { data: config, isLoading, error } = useQuery({
+    queryKey: ['/api/config/clerk'],
+    queryFn: () => fetch('/api/config/clerk').then(res => res.json())
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div className="text-center space-y-4">
+          <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto"></div>
+          <p className="text-sm text-muted-foreground">Loading authentication...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !config?.publishableKey) {
+    console.error('Clerk configuration error:', error);
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div className="text-center space-y-4 p-8 max-w-md">
+          <h1 className="text-2xl font-bold text-destructive">Configuration Error</h1>
+          <p className="text-muted-foreground">
+            Unable to load authentication configuration.
+          </p>
+          <button 
+            onClick={() => window.location.reload()} 
+            className="px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90"
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ClerkProvider 
+      publishableKey={config.publishableKey}
+      afterSignInUrl="/"
+      afterSignUpUrl="/"
+    >
+      {children}
+    </ClerkProvider>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <ClerkProviderWrapper>
+          <SignedIn>
+            <AuthenticatedApp />
+          </SignedIn>
+          <SignedOut>
+            <div className="flex items-center justify-center min-h-screen bg-background">
+              <div className="w-full max-w-md p-8">
+                <div className="text-center mb-8">
+                  <h1 className="text-3xl font-bold mb-2">Welcome to SocialConnect</h1>
+                  <p className="text-muted-foreground">
+                    Sign in to manage your social media accounts
+                  </p>
+                </div>
+                <div className="flex justify-center">
+                  <SignIn 
+                    appearance={{
+                      elements: {
+                        rootBox: "mx-auto",
+                        card: "shadow-none border",
+                      },
+                    }}
+                    signUpUrl="/sign-up"
+                  />
+                </div>
+              </div>
+            </div>
+          </SignedOut>
+        </ClerkProviderWrapper>
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
 
 export default App;
