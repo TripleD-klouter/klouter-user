@@ -255,9 +255,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const tenantData = insertTenantSchema.parse(req.body);
       
-      // Create tenant
+      // Create tenant first to get tenant ID
       const newTenants = await db.insert(tenants).values(tenantData).returning();
       const newTenant = newTenants[0];
+      
+      try {
+        // Create Clerk organization for the new tenant
+        const organization = await clerkClient.organizations.createOrganization({
+          name: tenantData.name || `Organization ${newTenant.id}`,
+          slug: `tenant-${newTenant.id}`,
+          publicMetadata: { 
+            tenantId: newTenant.id,
+            isKlouterTenant: true
+          }
+        });
+
+        // Update tenant with Clerk organization ID
+        await db
+          .update(tenants)
+          .set({ clerkOrgId: organization.id })
+          .where(eq(tenants.id, newTenant.id));
+
+        // Add the creator as organization admin in Clerk
+        await clerkClient.organizations.createOrganizationMembership({
+          organizationId: organization.id,
+          userId: req.user!.id,
+          role: 'org:tenant_admin'
+        });
+
+        console.log(`Created Clerk organization ${organization.id} for tenant ${newTenant.id}`);
+        
+      } catch (clerkError) {
+        console.error("Error creating Clerk organization:", clerkError);
+        // Continue even if Clerk org creation fails - can be fixed later
+      }
       
       // Make current user the owner of this tenant (use tenant_admin role)
       const tenantAdminRole = await storage.getRoleByKey("tenant_admin");
