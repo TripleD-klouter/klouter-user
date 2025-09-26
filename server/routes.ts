@@ -43,17 +43,18 @@ const clerkClient = createClerkClient({
 });
 
 // Role mapping between database roles and Clerk organization roles
+// Note: Using standard Clerk roles (org:admin, org:member) since custom roles require Clerk Dashboard configuration
 const ROLE_MAPPING = {
-  'tenant_admin': 'org:tenant_admin',
-  'admin': 'org:admin',
-  'posting_user': 'org:posting_user',
-  'connect_only': 'org:connect_only',
-  'viewer': 'org:viewer'
+  'tenant_admin': 'org:admin',
+  'admin': 'org:admin', 
+  'posting_user': 'org:member',
+  'connect_only': 'org:member',
+  'viewer': 'org:member'
 } as const;
 
 // Helper function to map database role to Clerk role
 function mapDatabaseRoleToClerk(roleKey: string): string {
-  return ROLE_MAPPING[roleKey as keyof typeof ROLE_MAPPING] || 'org:viewer';
+  return ROLE_MAPPING[roleKey as keyof typeof ROLE_MAPPING] || 'org:member';
 }
 
 // Helper function to map Clerk role to database role
@@ -301,7 +302,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await clerkClient.organizations.createOrganizationMembership({
           organizationId: organization.id,
           userId: req.user!.id,
-          role: 'org:tenant_admin'
+          role: 'org:admin'
         });
 
         console.log(`Created Clerk organization ${organization.id} for tenant ${newTenant.id}`);
@@ -402,7 +403,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               await clerkClient.organizations.createOrganizationMembership({
                 organizationId: organization.id,
                 userId: tenantAdmin[0].userId,
-                role: 'org:tenant_admin'
+                role: 'org:admin'
               });
             } catch (membershipError) {
               console.error(`Error adding admin to organization ${organization.id}:`, membershipError);
@@ -1967,7 +1968,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await clerkClient.organizations.createOrganizationMembership({
               organizationId: organization.id,
               userId: userId,
-              role: 'org:tenant_admin'
+              role: 'org:admin'
             });
           } catch (membershipError) {
             console.error(`Error adding user to organization ${organization.id}:`, membershipError);
@@ -2223,7 +2224,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await clerkClient.organizations.createOrganizationMembership({
               organizationId: organization.id,
               userId: userId,
-              role: 'org:tenant_admin'
+              role: 'org:admin'
             });
           } catch (membershipError) {
             console.error(`Error adding user to organization ${organization.id}:`, membershipError);
