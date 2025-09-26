@@ -43,12 +43,13 @@ const clerkClient = createClerkClient({
 });
 
 // Role mapping between database roles and Clerk organization roles
+// Note: Based on Clerk's actual role format with double prefix
 const ROLE_MAPPING = {
-  'tenant_admin': 'org:tenant_admin',
-  'admin': 'org:system_admin',
-  'posting_user': 'org:posting_user',
-  'connect_only': 'org:connect_only',
-  'viewer': 'org:tenant_viewer'
+  'tenant_admin': 'org:org_tenant_admin',
+  'admin': 'org:org_system_admin',
+  'posting_user': 'org:org_posting_user',
+  'connect_only': 'org:org_connect_only',
+  'viewer': 'org:org_tenant_viewer'
 } as const;
 
 // Helper function to map database role to Clerk role
