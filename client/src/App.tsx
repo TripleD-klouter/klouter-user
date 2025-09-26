@@ -15,6 +15,8 @@ import Settings from "@/pages/Settings";
 import SocialAccounts from "@/pages/SocialAccounts";
 import Billing from "@/pages/Billing";
 import Onboarding from "@/pages/Onboarding";
+import AcceptInvite from "@/pages/AcceptInvite";
+import Welcome from "@/pages/Welcome";
 import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn } from "@clerk/clerk-react";
@@ -32,6 +34,8 @@ function Router() {
       <Route path="/accounts/:platform" component={SocialAccounts} />
       <Route path="/billing" component={Billing} />
       <Route path="/onboarding" component={Onboarding} />
+      <Route path="/accept-invite/:tenantId" component={AcceptInvite} />
+      <Route path="/welcome/:tenantId" component={Welcome} />
       <Route component={NotFound} />
     </Switch>
   );
