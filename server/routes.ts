@@ -2064,7 +2064,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           inviterUserId: userId,
           emailAddress: email,
           role: clerkRole,
-          redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5000'}/accept-invite/${tenantId}`,
+          redirectUrl: process.env.REPLIT_DEV_DOMAIN 
+            ? `https://${process.env.REPLIT_DEV_DOMAIN}/accept-invite/${tenantId}`
+            : `${process.env.FRONTEND_URL || 'http://localhost:5000'}/accept-invite/${tenantId}`,
           publicMetadata: {
             tenantId: tenantId,
             roleKey: roleKey,
