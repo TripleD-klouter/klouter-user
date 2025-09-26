@@ -1472,6 +1472,105 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ============================================================================
+  // PERMISSION SYSTEM API ENDPOINTS (SUPABASE)
+  // ============================================================================
+
+  // Get all roles
+  app.get("/api/roles", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const roles = await storage.getRoles(user[0].currentTenantId!);
+      res.json(roles);
+    } catch (error) {
+      console.error("Error fetching roles:", error);
+      res.status(500).json({ error: "Failed to fetch roles" });
+    }
+  });
+
+  // Get all features
+  app.get("/api/features", authenticateClerk, async (req, res) => {
+    try {
+      const features = await storage.getFeatures();
+      res.json(features);
+    } catch (error) {
+      console.error("Error fetching features:", error);
+      res.status(500).json({ error: "Failed to fetch features" });
+    }
+  });
+
+  // Get features for a specific role
+  app.get("/api/roles/:roleId/features", authenticateClerk, async (req, res) => {
+    try {
+      const { roleId } = req.params;
+      const features = await storage.getRoleFeatures(roleId);
+      res.json(features);
+    } catch (error) {
+      console.error("Error fetching role features:", error);
+      res.status(500).json({ error: "Failed to fetch role features" });
+    }
+  });
+
+  // Check user permissions
+  app.post("/api/users/:userId/permissions/check", authenticateClerk, async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const { featureKey, tenantId } = req.body;
+
+      if (!featureKey || !tenantId) {
+        return res.status(400).json({ error: "featureKey and tenantId are required" });
+      }
+
+      const hasPermission = await storage.hasPermission(userId, featureKey, tenantId);
+      res.json({ hasPermission });
+    } catch (error) {
+      console.error("Error checking permissions:", error);
+      res.status(500).json({ error: "Failed to check permissions" });
+    }
+  });
+
+  // Get user permissions for a tenant
+  app.get("/api/users/:userId/permissions/:tenantId", authenticateClerk, async (req, res) => {
+    try {
+      const { userId, tenantId } = req.params;
+      const permissions = await storage.getUserPermissions(userId, tenantId);
+      res.json(permissions);
+    } catch (error) {
+      console.error("Error fetching user permissions:", error);
+      res.status(500).json({ error: "Failed to fetch user permissions" });
+    }
+  });
+
+  // Get audit events for a tenant
+  app.get("/api/audit-events", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const auditEvents = await storage.getAuditEvents(user[0].currentTenantId!);
+      res.json(auditEvents);
+    } catch (error) {
+      console.error("Error fetching audit events:", error);
+      res.status(500).json({ error: "Failed to fetch audit events" });
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;
