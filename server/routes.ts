@@ -26,7 +26,8 @@ import {
   socialAccounts,
   posts,
   subscriptions,
-  roles
+  roles,
+  teamInvitations
 } from "@shared/schema";
 import Stripe from 'stripe';
 import { 
@@ -1868,15 +1869,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
 
-      // For now, return empty array until invites table is available
-      res.json([]);
+      const tenantId = user[0].currentTenantId;
+
+      // Check permission to view invitations
+      const hasPermission = await storage.hasPermission(tenantId, userId, "invite_users");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to view team invitations" });
+      }
+
+      // Get all pending invitations for this tenant
+      const invitations = await db
+        .select({
+          id: teamInvitations.id,
+          email: teamInvitations.email,
+          roleKey: teamInvitations.roleKey,
+          status: teamInvitations.status,
+          invitedBy: teamInvitations.invitedBy,
+          createdAt: teamInvitations.createdAt,
+          expiresAt: teamInvitations.expiresAt,
+          clerkInvitationId: teamInvitations.clerkInvitationId
+        })
+        .from(teamInvitations)
+        .where(and(
+          eq(teamInvitations.tenantId, tenantId),
+          eq(teamInvitations.status, 'pending')
+        ))
+        .orderBy(teamInvitations.createdAt);
+
+      res.json(invitations);
     } catch (error) {
       console.error("Error fetching team invites:", error);
       res.status(500).json({ error: "Failed to fetch team invites" });
     }
   });
 
-  // Send team invitation
+  // Send team invitation using Clerk Organizations
   app.post("/api/team/invite", authenticateClerk, async (req, res) => {
     try {
       const userId = req.user?.id;
@@ -1902,6 +1929,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(403).json({ error: "You don't have permission to invite team members" });
       }
 
+      // Get the tenant and its Clerk organization
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!tenant.length || !tenant[0].clerkOrgId) {
+        return res.status(400).json({ error: "Tenant organization not found. Please contact support." });
+      }
+
+      const clerkOrgId = tenant[0].clerkOrgId;
+
       // Get the role
       const role = await storage.getRoleByKey(roleKey);
       if (!role) {
@@ -1923,25 +1963,82 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "User is already a team member" });
       }
 
-      // For now, simulate invitation creation
-      const invitation = {
-        id: "invite_" + Date.now(),
-        tenantId,
-        email,
-        roleId: role.id,
-        invitedBy: userId,
-        status: "pending" as const,
-        createdAt: new Date()
-      };
+      // Check if invitation already exists for this email
+      const existingInvitation = await db
+        .select()
+        .from(teamInvitations)
+        .where(and(
+          eq(teamInvitations.tenantId, tenantId),
+          eq(teamInvitations.email, email),
+          eq(teamInvitations.status, 'pending')
+        ))
+        .limit(1);
 
-      // Log audit event
-      await storage.createAuditEvent({
-        tenantId,
-        eventType: "user_invite",
-        metadataJson: { email, roleKey, invitationId: invitation.id, invitedBy: userId }
-      });
+      if (existingInvitation.length > 0) {
+        return res.status(400).json({ error: "Invitation already pending for this email" });
+      }
 
-      res.status(201).json(invitation);
+      try {
+        // Create Clerk organization invitation
+        const clerkInvitation = await clerkClient.organizations.createOrganizationInvitation({
+          organizationId: clerkOrgId,
+          inviterUserId: userId,
+          emailAddress: email,
+          role: mapDatabaseRoleToClerk(roleKey),
+          redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5000'}/accept-invite/${tenantId}`,
+          publicMetadata: {
+            tenantId: tenantId,
+            roleKey: roleKey,
+            invitedBy: userId
+          }
+        });
+
+        // Store invitation in our database for tracking
+        const dbInvitation = await db.insert(teamInvitations).values({
+          tenantId: tenantId,
+          clerkInvitationId: clerkInvitation.id,
+          email: email,
+          roleKey: roleKey,
+          invitedBy: userId,
+          expiresAt: new Date(clerkInvitation.expiresAt),
+          status: 'pending'
+        }).returning();
+
+        // Log audit event
+        await storage.createAuditEvent({
+          tenantId,
+          eventType: "user_invite",
+          metadataJson: { 
+            email, 
+            roleKey, 
+            clerkInvitationId: clerkInvitation.id,
+            invitationId: dbInvitation[0].id,
+            invitedBy: userId 
+          }
+        });
+
+        console.log(`Created Clerk invitation ${clerkInvitation.id} for ${email} to join ${tenant[0].name}`);
+
+        res.status(201).json({
+          success: true,
+          invitation: {
+            id: dbInvitation[0].id,
+            tenantId: tenantId,
+            email: email,
+            roleKey: roleKey,
+            status: 'pending',
+            invitedBy: userId,
+            createdAt: dbInvitation[0].createdAt,
+            expiresAt: dbInvitation[0].expiresAt
+          },
+          clerkInvitationId: clerkInvitation.id
+        });
+
+      } catch (clerkError) {
+        console.error("Error creating Clerk invitation:", clerkError);
+        return res.status(500).json({ error: "Failed to send invitation. Please try again." });
+      }
+
     } catch (error) {
       console.error("Error sending team invitation:", error);
       res.status(500).json({ error: "Failed to send team invitation" });
