@@ -33,7 +33,13 @@ import {
   authenticateClerk, 
   authorizeUser
 } from './clerk-auth';
+import { createClerkClient } from "@clerk/backend";
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
+
+// Initialize Clerk client for server-side operations
+const clerkClient = createClerkClient({ 
+  secretKey: process.env.CLERK_SECRET_KEY 
+});
 import { 
   generateLinkedInAuthUrl, 
   exchangeCodeForToken, 
