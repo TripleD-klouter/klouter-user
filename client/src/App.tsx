@@ -48,13 +48,13 @@ function AuthenticatedApp() {
   });
 
   // If user doesn't have a tenant, redirect to onboarding
-  if (!tenantLoading && !tenantData?.tenant && location !== '/onboarding') {
+  if (!tenantLoading && !(tenantData as any)?.tenant && location !== '/onboarding') {
     setLocation('/onboarding');
     return null;
   }
 
   // If user has completed onboarding but is on onboarding page, redirect to home
-  if (!tenantLoading && tenantData?.tenant && location === '/onboarding') {
+  if (!tenantLoading && (tenantData as any)?.tenant && location === '/onboarding') {
     setLocation('/');
     return null;
   }
@@ -67,7 +67,7 @@ function AuthenticatedApp() {
   return (
     <SidebarProvider style={sidebarStyle as React.CSSProperties}>
       <div className="flex h-screen w-full">
-        <AppSidebar />
+        <AppSidebar tier={(tenantData as any)?.tenant?.tier || 'basic'} />
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
