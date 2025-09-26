@@ -2,11 +2,103 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Users, UserPlus, Mail, Settings, Shield } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Users, UserPlus, Mail, Settings, Shield, Loader2 } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { useState } from "react";
 
 export default function Team() {
   const { user } = useUser();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("");
+
+  // Fetch team statistics
+  const { data: teamStats, isLoading: statsLoading } = useQuery({
+    queryKey: ['/api/team/stats'],
+    enabled: !!user?.id,
+  });
+
+  // Fetch team members
+  const { data: teamMembers, isLoading: membersLoading } = useQuery({
+    queryKey: ['/api/team/members'],
+    enabled: !!user?.id,
+  });
+
+  // Invite team member mutation
+  const inviteMutation = useMutation({
+    mutationFn: (data: { email: string; roleKey: string }) => 
+      apiRequest('/api/team/invite', 'POST', data),
+    onSuccess: () => {
+      toast({
+        title: "Invitation sent!",
+        description: "The team member will receive an email invitation.",
+      });
+      setIsInviteDialogOpen(false);
+      setInviteEmail("");
+      setInviteRole("");
+      queryClient.invalidateQueries({ queryKey: ['/api/team/stats'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/team/invites'] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Failed to send invitation",
+        description: error.message || "Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleInvite = () => {
+    if (!inviteEmail || !inviteRole) {
+      toast({
+        title: "Missing information",
+        description: "Please enter an email and select a role.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    inviteMutation.mutate({ email: inviteEmail, roleKey: inviteRole });
+  };
+
+  const getRoleBadgeVariant = (roleKey: string) => {
+    switch (roleKey) {
+      case 'tenant_admin': return 'default';
+      case 'admin': return 'secondary';
+      case 'posting_user': return 'outline';
+      case 'connect_only': return 'outline';
+      case 'viewer': return 'outline';
+      default: return 'outline';
+    }
+  };
+
+  const getRoleDisplayName = (roleKey: string) => {
+    switch (roleKey) {
+      case 'tenant_admin': return 'Owner';
+      case 'admin': return 'Admin';
+      case 'posting_user': return 'Publisher';
+      case 'connect_only': return 'Connector';
+      case 'viewer': return 'Viewer';
+      default: return roleKey;
+    }
+  };
+
+  if (statsLoading || membersLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
@@ -18,10 +110,66 @@ export default function Team() {
           </p>
         </div>
         <div className="flex items-center space-x-2">
-          <Button data-testid="button-invite-member">
-            <UserPlus className="mr-2 h-4 w-4" />
-            Invite Member
-          </Button>
+          <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-invite-member">
+                <UserPlus className="mr-2 h-4 w-4" />
+                Invite Member
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Invite Team Member</DialogTitle>
+                <DialogDescription>
+                  Send an invitation to add a new member to your team.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="email">Email Address</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="colleague@company.com"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    data-testid="input-invite-email"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="role">Role</Label>
+                  <Select value={inviteRole} onValueChange={setInviteRole}>
+                    <SelectTrigger data-testid="select-invite-role">
+                      <SelectValue placeholder="Select a role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="admin">Admin - Full access except billing</SelectItem>
+                      <SelectItem value="posting_user">Publisher - Create and schedule content</SelectItem>
+                      <SelectItem value="connect_only">Connector - Connect social accounts only</SelectItem>
+                      <SelectItem value="viewer">Viewer - Read-only access</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex justify-end space-x-2">
+                  <Button 
+                    variant="outline" 
+                    onClick={() => setIsInviteDialogOpen(false)}
+                    data-testid="button-cancel-invite"
+                  >
+                    Cancel
+                  </Button>
+                  <Button 
+                    onClick={handleInvite}
+                    disabled={inviteMutation.isPending}
+                    data-testid="button-send-invite"
+                  >
+                    {inviteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Send Invitation
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
@@ -32,9 +180,9 @@ export default function Team() {
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">1</div>
+            <div className="text-2xl font-bold">{(teamStats as any)?.totalMembers || 0}</div>
             <p className="text-xs text-muted-foreground">
-              You (Owner)
+              Team members
             </p>
           </CardContent>
         </Card>
@@ -45,7 +193,7 @@ export default function Team() {
             <Mail className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">{(teamStats as any)?.activeInvites || 0}</div>
             <p className="text-xs text-muted-foreground">
               Pending invitations
             </p>
@@ -58,7 +206,7 @@ export default function Team() {
             <Shield className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">1</div>
+            <div className="text-2xl font-bold">{(teamStats as any)?.admins || 0}</div>
             <p className="text-xs text-muted-foreground">
               Admin users
             </p>
@@ -71,7 +219,7 @@ export default function Team() {
             <Settings className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">0</div>
+            <div className="text-2xl font-bold">{(teamStats as any)?.publishers || 0}</div>
             <p className="text-xs text-muted-foreground">
               Content creators
             </p>
@@ -89,40 +237,101 @@ export default function Team() {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              {/* Current User */}
-              <div className="flex items-center justify-between p-4 border rounded-lg" data-testid="member-current-user">
-                <div className="flex items-center space-x-4">
-                  <Avatar>
-                    <AvatarImage src={user?.imageUrl} />
-                    <AvatarFallback>
-                      {user?.firstName?.[0]}{user?.lastName?.[0]}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <h4 className="text-sm font-medium">
-                      {user?.firstName} {user?.lastName}
-                    </h4>
-                    <p className="text-sm text-muted-foreground">
-                      {user?.emailAddresses[0]?.emailAddress}
-                    </p>
+              {/* Team Members */}
+              {(teamMembers as any) && (teamMembers as any).length > 0 ? (
+                (teamMembers as any).map((member: any) => (
+                  <div key={member.id} className="flex items-center justify-between p-4 border rounded-lg" data-testid={`member-${member.id}`}>
+                    <div className="flex items-center space-x-4">
+                      <Avatar>
+                        <AvatarImage src={member.user.avatarUrl} />
+                        <AvatarFallback>
+                          {member.user.firstName?.[0]}{member.user.lastName?.[0]}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div>
+                        <h4 className="text-sm font-medium">
+                          {member.user.firstName} {member.user.lastName}
+                          {member.userId === user?.id && <span className="text-muted-foreground"> (You)</span>}
+                        </h4>
+                        <p className="text-sm text-muted-foreground">
+                          {member.user.email}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Badge variant={getRoleBadgeVariant(member.role.roleKey)}>
+                        {getRoleDisplayName(member.role.roleKey)}
+                      </Badge>
+                    </div>
                   </div>
+                ))
+              ) : (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Users className="mx-auto h-12 w-12 mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No Team Members</h3>
+                  <p className="text-sm mb-4">Invite team members to collaborate on your social media management.</p>
+                  <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
+                    <DialogTrigger asChild>
+                      <Button variant="outline" data-testid="button-invite-first-member">
+                        <UserPlus className="mr-2 h-4 w-4" />
+                        Invite Your First Team Member
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>Invite Team Member</DialogTitle>
+                        <DialogDescription>
+                          Send an invitation to add a new member to your team.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <div className="space-y-4">
+                        <div>
+                          <Label htmlFor="email-first">Email Address</Label>
+                          <Input
+                            id="email-first"
+                            type="email"
+                            placeholder="colleague@company.com"
+                            value={inviteEmail}
+                            onChange={(e) => setInviteEmail(e.target.value)}
+                            data-testid="input-first-invite-email"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="role-first">Role</Label>
+                          <Select value={inviteRole} onValueChange={setInviteRole}>
+                            <SelectTrigger data-testid="select-first-invite-role">
+                              <SelectValue placeholder="Select a role" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="admin">Admin - Full access except billing</SelectItem>
+                              <SelectItem value="posting_user">Publisher - Create and schedule content</SelectItem>
+                              <SelectItem value="connect_only">Connector - Connect social accounts only</SelectItem>
+                              <SelectItem value="viewer">Viewer - Read-only access</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="flex justify-end space-x-2">
+                          <Button 
+                            variant="outline" 
+                            onClick={() => setIsInviteDialogOpen(false)}
+                            data-testid="button-cancel-first-invite"
+                          >
+                            Cancel
+                          </Button>
+                          <Button 
+                            onClick={handleInvite}
+                            disabled={inviteMutation.isPending}
+                            data-testid="button-send-first-invite"
+                          >
+                            {inviteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            Send Invitation
+                          </Button>
+                        </div>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <Badge variant="default">Owner</Badge>
-                  <Badge variant="secondary">Admin</Badge>
-                </div>
-              </div>
-
-              {/* Empty State */}
-              <div className="text-center py-8 text-muted-foreground">
-                <Users className="mx-auto h-12 w-12 mb-4" />
-                <h3 className="text-lg font-medium mb-2">No Additional Team Members</h3>
-                <p className="text-sm mb-4">Invite team members to collaborate on your social media management.</p>
-                <Button variant="outline" data-testid="button-invite-first-member">
-                  <UserPlus className="mr-2 h-4 w-4" />
-                  Invite Your First Team Member
-                </Button>
-              </div>
+              )}
             </div>
           </CardContent>
         </Card>

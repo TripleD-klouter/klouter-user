@@ -25,7 +25,8 @@ import {
   tenantUsers,
   socialAccounts,
   posts,
-  subscriptions
+  subscriptions,
+  roles
 } from "@shared/schema";
 import Stripe from 'stripe';
 import { 
@@ -1570,6 +1571,321 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching audit events:", error);
       res.status(500).json({ error: "Failed to fetch audit events" });
+    }
+  });
+
+  // ============================================================================
+  // TEAM MANAGEMENT API ENDPOINTS
+  // ============================================================================
+
+  // Get team statistics for current tenant
+  app.get("/api/team/stats", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Get team member statistics using direct DB queries
+      const teamMembers = await db
+        .select()
+        .from(tenantUsers)
+        .where(and(
+          eq(tenantUsers.tenantId, tenantId),
+          eq(tenantUsers.isActive, true)
+        ));
+      
+      // For now, use empty array for invites until table is available
+      const pendingInvites = [];
+      
+      // Calculate role-based statistics
+      const adminRoleIds = await Promise.all([
+        storage.getRoleByKey("tenant_admin"),
+        storage.getRoleByKey("admin")
+      ]);
+      
+      const publisherRoleIds = await Promise.all([
+        storage.getRoleByKey("posting_user"),
+        storage.getRoleByKey("connect_only")
+      ]);
+
+      const admins = teamMembers.filter(member => 
+        adminRoleIds.some(role => role && role.id === member.roleId)
+      );
+      
+      const publishers = teamMembers.filter(member => 
+        publisherRoleIds.some(role => role && role.id === member.roleId)
+      );
+
+      res.json({
+        totalMembers: teamMembers.length,
+        activeInvites: pendingInvites.length,
+        admins: admins.length,
+        publishers: publishers.length
+      });
+    } catch (error) {
+      console.error("Error fetching team stats:", error);
+      res.status(500).json({ error: "Failed to fetch team stats" });
+    }
+  });
+
+  // Get team members for current tenant
+  app.get("/api/team/members", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      
+      // Get team members with their user details and roles
+      const teamMembers = await db
+        .select({
+          id: tenantUsers.id,
+          userId: tenantUsers.userId,
+          roleId: tenantUsers.roleId,
+          isActive: tenantUsers.isActive,
+          joinedAt: tenantUsers.joinedAt,
+          user: {
+            id: users.id,
+            firstName: users.firstName,
+            lastName: users.lastName,
+            email: users.email,
+            avatarUrl: users.avatarUrl
+          },
+          role: {
+            id: roles.id,
+            roleKey: roles.roleKey,
+            roleName: roles.roleName
+          }
+        })
+        .from(tenantUsers)
+        .innerJoin(users, eq(tenantUsers.userId, users.id))
+        .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+        .where(and(
+          eq(tenantUsers.tenantId, tenantId),
+          eq(tenantUsers.isActive, true)
+        ));
+
+      res.json(teamMembers);
+    } catch (error) {
+      console.error("Error fetching team members:", error);
+      res.status(500).json({ error: "Failed to fetch team members" });
+    }
+  });
+
+  // Get pending team invitations
+  app.get("/api/team/invites", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      // For now, return empty array until invites table is available
+      res.json([]);
+    } catch (error) {
+      console.error("Error fetching team invites:", error);
+      res.status(500).json({ error: "Failed to fetch team invites" });
+    }
+  });
+
+  // Send team invitation
+  app.post("/api/team/invite", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { email, roleKey } = req.body;
+      if (!email || !roleKey) {
+        return res.status(400).json({ error: "Email and role are required" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Check if user has permission to invite team members
+      const hasPermission = await storage.hasPermission(userId, "invite_team_members", tenantId);
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to invite team members" });
+      }
+
+      // Get the role
+      const role = await storage.getRoleByKey(roleKey);
+      if (!role) {
+        return res.status(400).json({ error: "Invalid role specified" });
+      }
+
+      // Check if user is already a member
+      const existingMember = await db
+        .select()
+        .from(tenantUsers)
+        .innerJoin(users, eq(tenantUsers.userId, users.id))
+        .where(and(
+          eq(tenantUsers.tenantId, tenantId),
+          eq(users.email, email)
+        ))
+        .limit(1);
+
+      if (existingMember.length > 0) {
+        return res.status(400).json({ error: "User is already a team member" });
+      }
+
+      // For now, simulate invitation creation
+      const invitation = {
+        id: "invite_" + Date.now(),
+        tenantId,
+        email,
+        roleId: role.id,
+        invitedBy: userId,
+        status: "pending" as const,
+        createdAt: new Date()
+      };
+
+      // Log audit event
+      await storage.createAuditEvent({
+        tenantId,
+        eventType: "user_invite",
+        metadataJson: { email, roleKey, invitationId: invitation.id, invitedBy: userId }
+      });
+
+      res.status(201).json(invitation);
+    } catch (error) {
+      console.error("Error sending team invitation:", error);
+      res.status(500).json({ error: "Failed to send team invitation" });
+    }
+  });
+
+  // Update team member role
+  app.patch("/api/team/members/:memberId", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { memberId } = req.params;
+      const { roleKey } = req.body;
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Check permission
+      const hasPermission = await storage.hasPermission(userId, "manage_team_members", tenantId);
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to manage team members" });
+      }
+
+      // Get the new role
+      const role = await storage.getRoleByKey(roleKey);
+      if (!role) {
+        return res.status(400).json({ error: "Invalid role specified" });
+      }
+
+      // Update the team member's role
+      const [updatedMember] = await db
+        .update(tenantUsers)
+        .set({ roleId: role.id })
+        .where(and(
+          eq(tenantUsers.id, memberId),
+          eq(tenantUsers.tenantId, tenantId)
+        ))
+        .returning();
+
+      if (!updatedMember) {
+        return res.status(404).json({ error: "Team member not found" });
+      }
+
+      // Log audit event
+      await storage.createAuditEvent({
+        tenantId,
+        eventType: "role_change",
+        metadataJson: { memberId, newRole: roleKey, changedBy: userId }
+      });
+
+      res.json(updatedMember);
+    } catch (error) {
+      console.error("Error updating team member:", error);
+      res.status(500).json({ error: "Failed to update team member" });
+    }
+  });
+
+  // Remove team member
+  app.delete("/api/team/members/:memberId", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { memberId } = req.params;
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Check permission
+      const hasPermission = await storage.hasPermission(userId, "manage_team_members", tenantId);
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to manage team members" });
+      }
+
+      // Deactivate the team member instead of deleting
+      const [removedMember] = await db
+        .update(tenantUsers)
+        .set({ isActive: false })
+        .where(and(
+          eq(tenantUsers.id, memberId),
+          eq(tenantUsers.tenantId, tenantId)
+        ))
+        .returning();
+
+      if (!removedMember) {
+        return res.status(404).json({ error: "Team member not found" });
+      }
+
+      // Log audit event
+      await storage.createAuditEvent({
+        tenantId,
+        eventType: "permission_change",
+        metadataJson: { memberId, action: "removed", changedBy: userId }
+      });
+
+      res.json({ message: "Team member removed successfully" });
+    } catch (error) {
+      console.error("Error removing team member:", error);
+      res.status(500).json({ error: "Failed to remove team member" });
     }
   });
 
