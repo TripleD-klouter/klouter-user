@@ -36,7 +36,7 @@ export default function Team() {
   // Invite team member mutation
   const inviteMutation = useMutation({
     mutationFn: (data: { email: string; roleKey: string }) => 
-      apiRequest('/api/team/invite', 'POST', data),
+      apiRequest('POST', '/api/team/invite', data),
     onSuccess: () => {
       toast({
         title: "Invitation sent!",
