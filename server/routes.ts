@@ -1967,11 +1967,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await clerkClient.organizations.createOrganizationMembership({
               organizationId: organization.id,
               userId: userId,
-              role: 'org:admin'
+              role: 'org:tenant_admin'
             });
+            console.log(`Successfully added user ${userId} as org:tenant_admin to organization ${organization.id}`);
           } catch (membershipError) {
-            console.error(`Error adding user to organization ${organization.id}:`, membershipError);
-            // Continue even if membership creation fails
+            console.error(`Critical error: Failed to add user to organization ${organization.id}:`, membershipError);
+            // This is critical - if we can't add the user as a member, they won't be able to send invitations
+            return res.status(500).json({ error: "Failed to create organization membership. Please try again or contact support." });
           }
 
           clerkOrgId = organization.id;
@@ -2223,11 +2225,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await clerkClient.organizations.createOrganizationMembership({
               organizationId: organization.id,
               userId: userId,
-              role: 'org:admin'
+              role: 'org:tenant_admin'
             });
+            console.log(`Successfully added user ${userId} as org:tenant_admin to organization ${organization.id} (resend endpoint)`);
           } catch (membershipError) {
-            console.error(`Error adding user to organization ${organization.id}:`, membershipError);
-            // Continue even if membership creation fails
+            console.error(`Critical error: Failed to add user to organization ${organization.id}:`, membershipError);
+            // This is critical - if we can't add the user as a member, they won't be able to send invitations
+            return res.status(500).json({ error: "Failed to create organization membership. Please try again or contact support." });
           }
 
           clerkOrgId = organization.id;
