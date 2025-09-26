@@ -2045,6 +2045,162 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Cancel team invitation
+  app.delete("/api/team/invites/:invitationId", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      const { invitationId } = req.params;
+
+      if (!userId || !invitationId) {
+        return res.status(400).json({ error: "Invalid request" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Check permission to manage invitations
+      const hasPermission = await storage.hasPermission(tenantId, userId, "invite_users");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to cancel invitations" });
+      }
+
+      // Get the invitation
+      const invitation = await db
+        .select()
+        .from(teamInvitations)
+        .where(and(
+          eq(teamInvitations.id, invitationId),
+          eq(teamInvitations.tenantId, tenantId),
+          eq(teamInvitations.status, 'pending')
+        ))
+        .limit(1);
+
+      if (!invitation.length) {
+        return res.status(404).json({ error: "Invitation not found" });
+      }
+
+      try {
+        // Revoke the Clerk invitation
+        await clerkClient.invitations.revokeInvitation(invitation[0].clerkInvitationId);
+      } catch (clerkError) {
+        console.error("Error revoking Clerk invitation:", clerkError);
+        // Continue even if Clerk revocation fails - we'll still cancel it in our DB
+      }
+
+      // Update invitation status to cancelled
+      await db
+        .update(teamInvitations)
+        .set({ status: 'cancelled' })
+        .where(eq(teamInvitations.id, invitationId));
+
+      res.json({ success: true, message: "Invitation cancelled successfully" });
+
+    } catch (error) {
+      console.error("Error cancelling invitation:", error);
+      res.status(500).json({ error: "Failed to cancel invitation" });
+    }
+  });
+
+  // Resend team invitation  
+  app.post("/api/team/invites/:invitationId/resend", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      const { invitationId } = req.params;
+
+      if (!userId || !invitationId) {
+        return res.status(400).json({ error: "Invalid request" });
+      }
+
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Check permission to manage invitations
+      const hasPermission = await storage.hasPermission(tenantId, userId, "invite_users");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to resend invitations" });
+      }
+
+      // Get the invitation and tenant
+      const invitation = await db
+        .select()
+        .from(teamInvitations)
+        .where(and(
+          eq(teamInvitations.id, invitationId),
+          eq(teamInvitations.tenantId, tenantId),
+          eq(teamInvitations.status, 'pending')
+        ))
+        .limit(1);
+
+      if (!invitation.length) {
+        return res.status(404).json({ error: "Invitation not found" });
+      }
+
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!tenant.length || !tenant[0].clerkOrgId) {
+        return res.status(400).json({ error: "Tenant organization not found" });
+      }
+
+      try {
+        // Cancel the old Clerk invitation
+        await clerkClient.invitations.revokeInvitation(invitation[0].clerkInvitationId);
+      } catch (error) {
+        // Ignore errors if invitation is already expired/revoked
+        console.log("Old invitation already revoked or expired");
+      }
+
+      try {
+        // Create a new Clerk invitation
+        const newClerkInvitation = await clerkClient.organizations.createOrganizationInvitation({
+          organizationId: tenant[0].clerkOrgId,
+          inviterUserId: userId,
+          emailAddress: invitation[0].email,
+          role: mapDatabaseRoleToClerk(invitation[0].roleKey),
+          redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5000'}/accept-invite/${tenantId}`,
+          publicMetadata: {
+            tenantId: tenantId,
+            roleKey: invitation[0].roleKey,
+            invitedBy: userId
+          }
+        });
+
+        // Update the invitation with new Clerk invitation ID and expiry
+        await db
+          .update(teamInvitations)
+          .set({ 
+            clerkInvitationId: newClerkInvitation.id,
+            expiresAt: new Date(newClerkInvitation.expiresAt),
+            createdAt: new Date() // Update sent time
+          })
+          .where(eq(teamInvitations.id, invitationId));
+
+        console.log(`Resent invitation ${invitationId} with new Clerk invitation ${newClerkInvitation.id}`);
+
+        res.json({ success: true, message: "Invitation resent successfully" });
+
+      } catch (clerkError) {
+        console.error("Error creating new Clerk invitation:", clerkError);
+        res.status(500).json({ error: "Failed to resend invitation" });
+      }
+
+    } catch (error) {
+      console.error("Error resending invitation:", error);
+      res.status(500).json({ error: "Failed to resend invitation" });
+    }
+  });
+
   // Update team member role
   app.patch("/api/team/members/:memberId", authenticateClerk, async (req, res) => {
     try {

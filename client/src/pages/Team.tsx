@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Users, UserPlus, Mail, Settings, Shield, Loader2 } from "lucide-react";
+import { Users, UserPlus, Mail, Settings, Shield, Loader2, Clock, RotateCcw, X } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -33,6 +33,12 @@ export default function Team() {
     enabled: !!user?.id,
   });
 
+  // Fetch pending invitations
+  const { data: pendingInvites, isLoading: invitesLoading } = useQuery({
+    queryKey: ['/api/team/invites'],
+    enabled: !!user?.id,
+  });
+
   // Invite team member mutation
   const inviteMutation = useMutation({
     mutationFn: (data: { email: string; roleKey: string }) => 
@@ -51,6 +57,47 @@ export default function Team() {
     onError: (error: any) => {
       toast({
         title: "Failed to send invitation",
+        description: error.message || "Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Cancel invitation mutation
+  const cancelInviteMutation = useMutation({
+    mutationFn: (invitationId: string) => 
+      apiRequest('DELETE', `/api/team/invites/${invitationId}`),
+    onSuccess: () => {
+      toast({
+        title: "Invitation cancelled",
+        description: "The invitation has been cancelled.",
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/team/invites'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/team/stats'] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Failed to cancel invitation",
+        description: error.message || "Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Resend invitation mutation
+  const resendInviteMutation = useMutation({
+    mutationFn: (invitationId: string) => 
+      apiRequest('POST', `/api/team/invites/${invitationId}/resend`),
+    onSuccess: () => {
+      toast({
+        title: "Invitation resent",
+        description: "The invitation has been sent again.",
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/team/invites'] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Failed to resend invitation",
         description: error.message || "Please try again.",
         variant: "destructive",
       });
@@ -92,7 +139,18 @@ export default function Team() {
     }
   };
 
-  if (statsLoading || membersLoading) {
+  const formatExpiresAt = (dateString: string) => {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffDays = Math.ceil((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    
+    if (diffDays < 0) return "Expired";
+    if (diffDays === 0) return "Expires today";
+    if (diffDays === 1) return "Expires tomorrow";
+    return `Expires in ${diffDays} days`;
+  };
+
+  if (statsLoading || membersLoading || invitesLoading) {
     return (
       <div className="flex items-center justify-center h-64">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -335,6 +393,79 @@ export default function Team() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Pending Invitations Section */}
+        {(pendingInvites as any) && (pendingInvites as any).length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Clock className="h-5 w-5" />
+                Pending Invitations
+              </CardTitle>
+              <CardDescription>
+                Invitations sent but not yet accepted
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {(pendingInvites as any).map((invite: any) => (
+                  <div 
+                    key={invite.id} 
+                    className="flex items-center justify-between p-4 border rounded-lg"
+                    data-testid={`invitation-${invite.id}`}
+                  >
+                    <div className="flex items-center space-x-4">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                        <Mail className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-medium">{invite.email}</h4>
+                        <p className="text-sm text-muted-foreground">
+                          {invite.expiresAt && formatExpiresAt(invite.expiresAt)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Badge variant={getRoleBadgeVariant(invite.roleKey)}>
+                        {getRoleDisplayName(invite.roleKey)}
+                      </Badge>
+                      <div className="flex space-x-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => resendInviteMutation.mutate(invite.id)}
+                          disabled={resendInviteMutation.isPending}
+                          data-testid={`button-resend-${invite.id}`}
+                          title="Resend invitation"
+                        >
+                          {resendInviteMutation.isPending ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3 w-3" />
+                          )}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => cancelInviteMutation.mutate(invite.id)}
+                          disabled={cancelInviteMutation.isPending}
+                          data-testid={`button-cancel-${invite.id}`}
+                          title="Cancel invitation"
+                        >
+                          {cancelInviteMutation.isPending ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <X className="h-3 w-3" />
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>
