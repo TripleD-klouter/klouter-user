@@ -2028,17 +2028,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         console.log(`Creating invitation with role: ${roleKey} -> ${clerkRole}`);
         console.log(`Organization ID: ${clerkOrgId}`);
         
-        // Debug: Check organization details
+        // Debug: Check organization details and available roles
         try {
-          const orgDetails = await clerkClient.organizations.getOrganization(clerkOrgId);
+          const orgDetails = await clerkClient.organizations.getOrganization({
+            organizationId: clerkOrgId
+          });
           console.log(`Organization details:`, {
             id: orgDetails.id,
             name: orgDetails.name,
             slug: orgDetails.slug,
             membersCount: orgDetails.membersCount
           });
-        } catch (debugError) {
+          
+          // Check if user can access this org
+          const membershipList = await clerkClient.organizations.getOrganizationMembershipList({
+            organizationId: clerkOrgId,
+            userId: [userId]
+          });
+          console.log(`User membership count:`, membershipList.totalCount);
+          if (membershipList.data.length > 0) {
+            console.log(`User role:`, membershipList.data[0].role);
+          }
+          
+        } catch (debugError: any) {
           console.error(`Cannot get organization details:`, debugError);
+          throw new Error(`Organization ${clerkOrgId} not accessible: ${debugError.message}`);
         }
         
         // Create Clerk organization invitation
