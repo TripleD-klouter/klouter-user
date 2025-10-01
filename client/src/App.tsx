@@ -161,7 +161,6 @@ function App() {
                         card: "shadow-none border",
                       },
                     }}
-                    signUpUrl="/sign-up"
                   />
                 </div>
               </div>
