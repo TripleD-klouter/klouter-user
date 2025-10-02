@@ -15,7 +15,7 @@ const platformConfig = {
     color: "text-blue-600",
     description: "Professional networking and business content",
     available: true,
-    authUrl: "/api/auth/linkedin"
+    authUrl: "/api/connectors/linkedin/auth"
   },
   twitter: {
     icon: Twitter,
