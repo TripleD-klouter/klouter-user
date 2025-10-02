@@ -30,19 +30,17 @@ const platformConfig = {
     color: "text-gray-800 dark:text-gray-200",
     description: "Connect your Twitter/X account",
   },
-  instagram: {
-    icon: Instagram,
-    name: "Instagram",
-    color: "text-pink-600",
-    description: "Coming soon",
-    disabled: true,
-  },
   facebook: {
     icon: Facebook,
     name: "Facebook",
     color: "text-blue-700",
-    description: "Coming soon",
-    disabled: true,
+    description: "Connect your Facebook pages and Instagram business accounts",
+  },
+  instagram: {
+    icon: Instagram,
+    name: "Instagram",
+    color: "text-pink-600",
+    description: "Connect via Facebook (discovers Instagram business accounts)",
   }
 };
 

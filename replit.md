@@ -88,8 +88,13 @@ Implemented a new connector-based architecture to support multiple team members 
 **OAuth Abstraction Layer:**
 - `OAuthProvider` base class: Standardized interface for token exchange, encryption, and profile discovery
 - `LinkedInProvider`: Implements OAuth 2.0 with Organization Access Control API for personal + company page discovery
+- `TwitterProvider`: Implements OAuth 2.0 with PKCE for secure authorization, Twitter v2 API for profile/posting
+- `FacebookProvider`: Implements OAuth 2.0 with long-lived tokens, discovers both Facebook Pages and Instagram Business accounts
 - `ProviderFactory`: Registry pattern for multi-platform support
 - URN Handling: Stores full LinkedIn URNs (urn:li:person:xxx, urn:li:organization:xxx) for correct API posting
+- PKCE Support: Twitter provider generates code_verifier/code_challenge per request, stores verifier in OAuth state map
+- Facebook Token Management: Exchanges short-lived for long-lived tokens (60-day expiry), page-specific tokens stored in profile metadata
+- Instagram Integration: Discovered via Facebook Pages, requires profile_platform in post metadata to route to Instagram API
 
 **API Endpoints:**
 - `GET /api/connectors/:platform/auth` - Generate OAuth URL with CSRF state

@@ -1,6 +1,7 @@
-import { OAuthProvider } from './OAuthProvider';
+import { OAuthProvider, OAuthConfig } from './OAuthProvider';
 import { LinkedInProvider } from './LinkedInProvider';
 import { TwitterProvider } from './TwitterProvider';
+import { FacebookProvider } from './FacebookProvider';
 
 export type SupportedPlatform = 'linkedin' | 'twitter' | 'facebook' | 'instagram';
 
@@ -23,9 +24,24 @@ export class ProviderFactory {
       case 'twitter':
         return new TwitterProvider();
       case 'facebook':
-        throw new Error('Facebook provider not yet implemented');
-      case 'instagram':
-        throw new Error('Instagram provider not yet implemented');
+      case 'instagram': {
+        const config: OAuthConfig = {
+          clientId: process.env.FACEBOOK_CLIENT_ID!,
+          clientSecret: process.env.FACEBOOK_CLIENT_SECRET!,
+          redirectUri: `${process.env.BASE_URL || 'http://localhost:5000'}/api/connectors/facebook/callback`,
+          scopes: [
+            'pages_show_list',
+            'pages_read_engagement',
+            'pages_manage_posts',
+            'instagram_basic',
+            'instagram_content_publish',
+            'business_management'
+          ],
+          authUrl: 'https://www.facebook.com/v18.0/dialog/oauth',
+          tokenUrl: 'https://graph.facebook.com/v18.0/oauth/access_token',
+        };
+        return new FacebookProvider(config);
+      }
       default:
         throw new Error(`Unsupported platform: ${platform}`);
     }
