@@ -27,7 +27,10 @@ import {
   posts,
   subscriptions,
   roles,
-  teamInvitations
+  teamInvitations,
+  socialConnectors,
+  socialProfiles,
+  tenantSocialProfiles
 } from "@shared/schema";
 import Stripe from 'stripe';
 import { 
@@ -156,121 +159,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // LinkedIn OAuth Integration - API endpoint to get auth URL
+  // LinkedIn OAuth - DEPRECATED: redirects to connector flow
+  // Kept for backwards compatibility
   app.get("/api/auth/linkedin", authenticateClerk, async (req, res) => {
     try {
-      const { url, state } = generateLinkedInAuthUrl();
-      
-      // Store state and user ID in session for CSRF protection and user association
-      if (!req.session) {
-        return res.status(500).json({ error: "Session not initialized - check session middleware" });
-      }
-      (req.session as any).linkedinState = state;
-      (req.session as any).linkedinUserId = req.user!.id; // Store user ID for callback
-      
-      // Return auth URL for frontend to redirect to
-      res.json({ authUrl: url });
+      // Redirect to connector auth endpoint
+      const response = await fetch(`${req.protocol}://${req.get('host')}/api/connectors/linkedin/auth`, {
+        headers: {
+          'Authorization': req.headers.authorization || '',
+        },
+      });
+      const data = await response.json();
+      res.json(data);
     } catch (error) {
       console.error("LinkedIn auth URL generation failed:", error);
       res.status(500).json({ error: "Failed to generate LinkedIn auth URL" });
     }
   });
 
+  // LinkedIn callback - DEPRECATED: redirects to connector flow
+  // Kept for backwards compatibility with old OAuth app configuration
   app.get("/api/auth/linkedin/callback", async (req, res) => {
-    const { code, state } = req.query as { code?: string; state?: string };
-    // Get stored state and user ID from session
-    if (!req.session) {
-      return res.status(400).json({ error: "Session not available for state validation" });
-    }
-    const sessionState = (req.session as any).linkedinState;
-    const sessionUserId = (req.session as any).linkedinUserId;
-
-    // Validate state for CSRF protection
-    if (!state || !sessionState || state !== sessionState) {
-      return res.status(400).json({ error: "Invalid state parameter" });
-    }
-
-    if (!sessionUserId) {
-      return res.status(400).json({ error: "User session not found - please try connecting again" });
-    }
-
-    if (!code) {
-      return res.status(400).json({ error: "Authorization code not provided" });
-    }
-
-    try {
-      // Exchange code for access token
-      const tokenData = await exchangeCodeForToken(code);
-      const profile = await getLinkedInProfile(tokenData.access_token);
-
-      // Get user's current tenant using the stored user ID
-      const user = await db.select().from(users).where(eq(users.id, sessionUserId)).limit(1);
-      if (!user.length || !user[0].currentTenantId) {
-        return res.status(400).json({ error: "User must be associated with a tenant" });
-      }
-
-      const tenantId = user[0].currentTenantId;
-
-      // Encrypt and store the access token
-      const encryptedToken = encryptToken(tokenData.access_token);
-      const expiresAt = new Date(Date.now() + (tokenData.expires_in * 1000));
-
-      // Save or update LinkedIn account
-      const existingAccount = await db
-        .select()
-        .from(socialAccounts)
-        .where(and(
-          eq(socialAccounts.tenantId, tenantId),
-          eq(socialAccounts.platform, "linkedin"),
-          eq(socialAccounts.accountId, profile.sub)
-        ))
-        .limit(1);
-
-      if (existingAccount.length > 0) {
-        // Update existing account
-        await db
-          .update(socialAccounts)
-          .set({
-            accessToken: encryptedToken,
-            refreshToken: tokenData.refresh_token ? encryptToken(tokenData.refresh_token) : null,
-            expiresAt,
-            isConnected: true,
-            metadata: {
-              name: profile.name,
-              email: profile.email,
-              picture: profile.picture,
-            },
-            updatedAt: new Date(),
-          })
-          .where(eq(socialAccounts.id, existingAccount[0].id));
-      } else {
-        // Create new account
-        await db.insert(socialAccounts).values({
-          tenantId,
-          userId: sessionUserId,
-          platform: "linkedin",
-          accountName: profile.name,
-          accountId: profile.sub,
-          accessToken: encryptedToken,
-          refreshToken: tokenData.refresh_token ? encryptToken(tokenData.refresh_token) : null,
-          expiresAt,
-          metadata: {
-            name: profile.name,
-            email: profile.email,
-            picture: profile.picture,
-          },
-        });
-      }
-
-      // Redirect to correct domain after successful LinkedIn OAuth
-      const redirectUrl = (process.env.REPLIT_DEV_DOMAIN || process.env.REPL_SLUG)
-        ? 'https://724be573-fe89-40dc-bcc7-f8309fdd65f7-00-35rancrjs0io0.kirk.replit.dev/?linkedin_connected=true'
-        : 'http://localhost:5000/?linkedin_connected=true';
-      res.redirect(redirectUrl);
-    } catch (error) {
-      console.error("LinkedIn OAuth callback error:", error);
-      res.status(500).json({ error: "LinkedIn authentication failed" });
-    }
+    // Simply redirect to the connector callback with the same query params
+    const queryString = new URLSearchParams(req.query as Record<string, string>).toString();
+    res.redirect(`/api/connectors/linkedin/callback?${queryString}`);
   });
 
   // Direct Stripe billing integration (secure, consolidated)
