@@ -128,8 +128,8 @@ function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
   return (
     <ClerkProvider 
       publishableKey={config.publishableKey}
-      afterSignInUrl="/"
-      afterSignUpUrl="/"
+      signInFallbackRedirectUrl="/"
+      signUpFallbackRedirectUrl="/"
     >
       {children}
     </ClerkProvider>
