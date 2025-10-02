@@ -72,3 +72,43 @@ Preferred communication style: Simple, everyday language.
 - **TypeScript**: Type safety across frontend and backend
 - **Tailwind CSS**: Utility-first styling with custom design tokens
 - **TanStack Query**: Server state management and caching
+
+## Recent Changes
+
+### Connector-Based Multi-Tenant Social Architecture (October 2025)
+
+Implemented a new connector-based architecture to support multiple team members connecting their own social accounts, with those accounts becoming shared resources for the entire tenant.
+
+**Database Schema:**
+- `social_connectors`: Stores OAuth credentials (encrypted) tied to individual users
+- `social_profiles`: Individual social media profiles/pages discovered from connectors (e.g., LinkedIn personal, LinkedIn company page)
+- `tenant_social_profiles`: Sharing layer - links profiles to tenants with permissions (canPost, canViewAnalytics)
+- Row-Level Security (RLS): Enforces proper isolation - users only access their connectors, tenants only see shared profiles
+
+**OAuth Abstraction Layer:**
+- `OAuthProvider` base class: Standardized interface for token exchange, encryption, and profile discovery
+- `LinkedInProvider`: Implements OAuth 2.0 with Organization Access Control API for personal + company page discovery
+- `ProviderFactory`: Registry pattern for multi-platform support
+- URN Handling: Stores full LinkedIn URNs (urn:li:person:xxx, urn:li:organization:xxx) for correct API posting
+
+**API Endpoints:**
+- `GET /api/connectors/:platform/auth` - Generate OAuth URL with CSRF state
+- `GET /api/connectors/:platform/callback` - Exchange code for tokens, discover profiles, create connector+profiles
+- `POST /api/connectors/share` - Share profiles with tenant (enforces membership)
+- `GET /api/profiles/shared` - List tenant's shared profiles (RLS enforced)
+- `DELETE /api/connectors/:id` - Remove connector (owner only)
+- `DELETE /api/profiles/shared/:id` - Unshare profile (owner only)
+
+**Security Measures:**
+- OAuth State Validation: Server-side state storage with 5-minute TTL to prevent CSRF attacks
+- Tenant Membership Checks: Verify user belongs to tenant before allowing profile sharing
+- RLS Helper Function: Parameterized SQL queries using Drizzle sql`` template to prevent injection
+- Token Encryption: Provider-specific encryption for OAuth tokens at rest
+- Owner Authorization: Only connector owner can delete or share their profiles
+
+**Design Notes:**
+- Connectors are personal (each user owns their OAuth connection)
+- Profiles are sharable resources (team can use shared profiles for posting)
+- OAuth flow requires individual authentication (can't add someone else's account - by design for security)
+- In-memory OAuth state storage documented; consider persistent storage for multi-process scaling
+- LinkedIn requires full URNs for posting (not just numeric IDs)

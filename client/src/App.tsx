@@ -13,6 +13,8 @@ import Analytics from "@/pages/Analytics";
 import Team from "@/pages/Team";
 import Settings from "@/pages/Settings";
 import SocialAccounts from "@/pages/SocialAccounts";
+import MyConnectors from "@/pages/MyConnectors";
+import SharedProfiles from "@/pages/SharedProfiles";
 import Billing from "@/pages/Billing";
 import Onboarding from "@/pages/Onboarding";
 import AcceptInvite from "@/pages/AcceptInvite";
@@ -32,6 +34,8 @@ function Router() {
       <Route path="/team" component={Team} />
       <Route path="/settings" component={Settings} />
       <Route path="/accounts/:platform" component={SocialAccounts} />
+      <Route path="/my-connectors" component={MyConnectors} />
+      <Route path="/shared-profiles" component={SharedProfiles} />
       <Route path="/billing" component={Billing} />
       <Route path="/onboarding" component={Onboarding} />
       <Route path="/accept-invite/:tenantId" component={AcceptInvite} />

@@ -40,22 +40,27 @@ export function registerConnectorRoutes(app: Express) {
     }
   });
 
-  app.get("/api/connectors/:platform/callback", authenticateClerk, async (req, res) => {
+  app.get("/api/connectors/:platform/callback", async (req, res) => {
     try {
       const platform = req.params.platform as SupportedPlatform;
       const code = req.query.code as string;
       const state = req.query.state as string;
-      const userId = req.user!.id;
+      const error = req.query.error as string;
+
+      if (error) {
+        return res.redirect(`/my-connectors?error=${encodeURIComponent(error)}`);
+      }
 
       if (!code || !state) {
-        return res.status(400).json({ error: 'Missing authorization code or state' });
+        return res.redirect('/my-connectors?error=missing_params');
       }
 
       const storedState = oauthStates.get(state);
-      if (!storedState || storedState.userId !== userId || storedState.platform !== platform) {
-        return res.status(403).json({ error: 'Invalid OAuth state - possible CSRF attack' });
+      if (!storedState || storedState.platform !== platform) {
+        return res.redirect('/my-connectors?error=invalid_state');
       }
 
+      const userId = storedState.userId;
       oauthStates.delete(state);
 
       if (!ProviderFactory.isPlatformSupported(platform)) {
@@ -136,14 +141,10 @@ export function registerConnectorRoutes(app: Express) {
         }
       }
 
-      res.json({ 
-        success: true, 
-        connector: connector!.id,
-        profilesDiscovered: profiles.length 
-      });
+      res.redirect(`/my-connectors?success=true&profiles=${profiles.length}`);
     } catch (error) {
       console.error('Error in OAuth callback:', error);
-      res.status(500).json({ error: 'Failed to complete OAuth flow' });
+      res.redirect('/my-connectors?error=oauth_failed');
     }
   });
 

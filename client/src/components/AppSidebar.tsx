@@ -19,7 +19,9 @@ import {
   Twitter, 
   Instagram, 
   Facebook,
-  Users
+  Users,
+  Link2,
+  Share2
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
@@ -110,6 +112,45 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        {/* Connectors */}
+        <SidebarGroup>
+          <SidebarGroupLabel>Connectors</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton 
+                  asChild
+                  data-active={currentPath === "/my-connectors"}
+                  data-testid="nav-my-connectors"
+                >
+                  <button 
+                    onClick={() => handleNavClick("/my-connectors")}
+                    className="w-full"
+                  >
+                    <Link2 />
+                    <span>My Connectors</span>
+                  </button>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton 
+                  asChild
+                  data-active={currentPath === "/shared-profiles"}
+                  data-testid="nav-shared-profiles"
+                >
+                  <button 
+                    onClick={() => handleNavClick("/shared-profiles")}
+                    className="w-full"
+                  >
+                    <Share2 />
+                    <span>Shared Profiles</span>
+                  </button>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
