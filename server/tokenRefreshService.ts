@@ -50,16 +50,21 @@ export class TokenRefreshService {
         } catch (error) {
           console.error(`Failed to refresh token for connector ${connector.id}:`, error);
           
-          await storage.createAuditEvent({
-            tenantId: connector.userId,
-            eventType: 'token_refresh_failed',
-            metadataJson: {
-              connectorId: connector.id,
-              platform: connector.platform,
+          const user = await storage.getUser(connector.userId);
+          if (user?.currentTenantId) {
+            await storage.createAuditEvent({
+              tenantId: user.currentTenantId,
               userId: connector.userId,
-              error: error instanceof Error ? error.message : 'Unknown error',
-            },
-          });
+              eventType: 'token_refresh_failed',
+              resourceType: 'social_connector',
+              resourceId: connector.id,
+              metadataJson: {
+                connectorId: connector.id,
+                platform: connector.platform,
+                error: error instanceof Error ? error.message : 'Unknown error',
+              },
+            });
+          }
         }
       }
 
@@ -104,16 +109,20 @@ export class TokenRefreshService {
 
     const connector = await storage.getConnector(connectorId);
     if (connector) {
-      await storage.createAuditEvent({
-        tenantId: connector.userId,
-        eventType: 'token_refreshed',
-        metadataJson: {
-          connectorId,
-          platform,
+      const user = await storage.getUser(connector.userId);
+      if (user?.currentTenantId) {
+        await storage.createAuditEvent({
+          tenantId: user.currentTenantId,
           userId: connector.userId,
-          expiresAt: expiresAt.toISOString(),
-        },
-      });
+          eventType: 'token_refreshed',
+          resourceType: 'social_connector',
+          resourceId: connectorId,
+          metadataJson: {
+            platform,
+            expiresAt: expiresAt.toISOString(),
+          },
+        });
+      }
     }
 
     console.log(`Successfully refreshed token for connector ${connectorId} (${platform})`);

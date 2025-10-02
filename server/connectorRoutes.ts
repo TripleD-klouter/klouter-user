@@ -110,6 +110,7 @@ export function registerConnectorRoutes(app: Express) {
 
       let connector;
       if (existingConnector) {
+        const oldExpiresAt = existingConnector.expiresAt;
         connector = await storage.updateConnector(existingConnector.id, {
           accessToken: encryptedAccessToken,
           refreshToken: encryptedRefreshToken,
@@ -118,6 +119,29 @@ export function registerConnectorRoutes(app: Express) {
           isActive: true,
           lastRefreshedAt: new Date(),
         });
+
+        const user = await storage.getUser(userId);
+        if (user?.currentTenantId) {
+          await storage.createAuditEvent({
+            tenantId: user.currentTenantId,
+            userId,
+            eventType: 'connector_added',
+            resourceType: 'social_connector',
+            resourceId: existingConnector.id,
+            oldData: {
+              expiresAt: oldExpiresAt?.toISOString(),
+              tokenScopes: existingConnector.tokenScopes,
+            },
+            newData: {
+              platform,
+              tokenScopes: tokens.scope?.split(' '),
+              expiresAt: expiresAt?.toISOString(),
+            },
+            metadataJson: {
+              action: 'connector_updated',
+            },
+          });
+        }
       } else {
         connector = await storage.createConnector({
           userId,
@@ -129,6 +153,22 @@ export function registerConnectorRoutes(app: Express) {
           isActive: true,
           lastRefreshedAt: new Date(),
         });
+
+        const user = await storage.getUser(userId);
+        if (user?.currentTenantId) {
+          await storage.createAuditEvent({
+            tenantId: user.currentTenantId,
+            userId,
+            eventType: 'connector_added',
+            resourceType: 'social_connector',
+            resourceId: connector.id,
+            newData: {
+              platform,
+              tokenScopes: tokens.scope?.split(' '),
+              expiresAt: expiresAt?.toISOString(),
+            },
+          });
+        }
       }
 
       const decryptedAccessToken = provider.decryptToken(connector!.accessToken);
@@ -260,6 +300,17 @@ export function registerConnectorRoutes(app: Express) {
 
       const hasPermission = await storage.hasPermission(tenantId, userId, "share_profiles");
       if (!hasPermission) {
+        await storage.createAuditEvent({
+          tenantId,
+          userId,
+          eventType: 'profile_shared',
+          resourceType: 'tenant_social_profile',
+          metadataJson: {
+            action: 'share_denied',
+            reason: 'insufficient_permissions',
+            attemptedProfiles: profileIds,
+          },
+        });
         return res.status(403).json({ error: "You don't have permission to share profiles with the team" });
       }
 
@@ -268,11 +319,34 @@ export function registerConnectorRoutes(app: Express) {
       for (const profileId of profileIds) {
         const profile = await storage.getProfile(profileId);
         if (!profile) {
+          await storage.createAuditEvent({
+            tenantId,
+            userId,
+            eventType: 'profile_shared',
+            resourceType: 'tenant_social_profile',
+            metadataJson: {
+              action: 'share_failed',
+              reason: 'profile_not_found',
+              profileId,
+            },
+          });
           continue;
         }
 
         const connector = await storage.getConnector(profile.connectorId);
         if (!connector || connector.userId !== userId) {
+          await storage.createAuditEvent({
+            tenantId,
+            userId,
+            eventType: 'profile_shared',
+            resourceType: 'tenant_social_profile',
+            metadataJson: {
+              action: 'share_denied',
+              reason: 'not_profile_owner',
+              profileId,
+              profileName: profile.profileName,
+            },
+          });
           continue;
         }
 
@@ -288,6 +362,21 @@ export function registerConnectorRoutes(app: Express) {
             isActive: true,
           });
           sharedProfiles.push(share);
+
+          await storage.createAuditEvent({
+            tenantId,
+            userId,
+            eventType: 'profile_shared',
+            resourceType: 'tenant_social_profile',
+            resourceId: share.id,
+            newData: {
+              profileId,
+              profileName: profile.profileName,
+              platform: profile.platform,
+              canPost: true,
+              canViewAnalytics: true,
+            },
+          });
         }
       }
 
@@ -352,10 +441,39 @@ export function registerConnectorRoutes(app: Express) {
       });
 
       if (!share) {
+        const user = await storage.getUser(userId);
+        if (user?.currentTenantId) {
+          await storage.createAuditEvent({
+            tenantId: user.currentTenantId,
+            userId,
+            eventType: 'profile_unshared',
+            resourceType: 'tenant_social_profile',
+            resourceId: shareId,
+            metadataJson: {
+              action: 'unshare_failed',
+              reason: 'share_not_found',
+            },
+          });
+        }
         return res.status(404).json({ error: 'Shared profile not found' });
       }
 
       if (share.sharedBy !== userId) {
+        const user = await storage.getUser(userId);
+        if (user?.currentTenantId) {
+          await storage.createAuditEvent({
+            tenantId: user.currentTenantId,
+            userId,
+            eventType: 'profile_unshared',
+            resourceType: 'tenant_social_profile',
+            resourceId: shareId,
+            metadataJson: {
+              action: 'unshare_denied',
+              reason: 'not_authorized',
+              sharedBy: share.sharedBy,
+            },
+          });
+        }
         return res.status(403).json({ error: 'Not authorized to unshare this profile' });
       }
 
@@ -368,7 +486,25 @@ export function registerConnectorRoutes(app: Express) {
         }
       }
 
+      const profile = await storage.getProfile(share.profileId);
+
       const success = await storage.unshareProfile(shareId);
+
+      if (success && user.length && user[0].currentTenantId) {
+        await storage.createAuditEvent({
+          tenantId: user[0].currentTenantId,
+          userId,
+          eventType: 'profile_unshared',
+          resourceType: 'tenant_social_profile',
+          resourceId: shareId,
+          oldData: {
+            profileId: share.profileId,
+            profileName: profile?.profileName,
+            platform: profile?.platform,
+          },
+        });
+      }
+
       res.json({ success });
     } catch (error) {
       console.error('Error unsharing profile:', error);
