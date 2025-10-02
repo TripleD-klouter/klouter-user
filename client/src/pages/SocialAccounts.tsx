@@ -139,28 +139,31 @@ export default function SocialAccounts() {
     }
   });
 
-  // Mutation to get auth URL and redirect for LinkedIn
+  // Mutation to get auth URL and redirect
   const connectAccountMutation = useMutation({
     mutationFn: async () => {
-      if (platform === 'linkedin') {
-        // Make authenticated API call to get LinkedIn auth URL
-        const response = await fetch('/api/auth/linkedin', {
-          credentials: 'include',
-          headers: {
-            'Authorization': `Bearer ${await window.Clerk?.session?.getToken()}`
-          }
-        });
-        
-        if (!response.ok) {
-          throw new Error('Failed to get LinkedIn auth URL');
-        }
-        
-        const data = await response.json();
-        return data.authUrl;
-      } else {
-        // For other platforms, use direct URL (when available)
-        return config.authUrl;
+      // Make authenticated API call to get auth URL
+      const token = await window.Clerk?.session?.getToken();
+      const authEndpoint = platform === 'linkedin' ? '/api/auth/linkedin' : config.authUrl;
+      
+      if (!authEndpoint) {
+        throw new Error('Auth endpoint not configured');
       }
+      
+      const response = await fetch(authEndpoint, {
+        credentials: 'include',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to get ${config.name} auth URL`);
+      }
+      
+      const data = await response.json();
+      return data.authUrl;
     },
     onSuccess: (authUrl: string) => {
       toast({
