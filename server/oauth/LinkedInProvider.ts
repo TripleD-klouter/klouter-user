@@ -1,4 +1,4 @@
-import { OAuthProvider, OAuthConfig, SocialProfile, PostContent, PostResult } from './OAuthProvider';
+import { OAuthProvider, OAuthConfig, OAuthTokens, SocialProfile, PostContent, PostResult } from './OAuthProvider';
 
 export class LinkedInProvider extends OAuthProvider {
   private apiVersion = '202501';
@@ -22,6 +22,37 @@ export class LinkedInProvider extends OAuthProvider {
 
   protected addCustomAuthParams(params: URLSearchParams): void {
     params.set('prompt', 'consent');
+  }
+
+  async refreshAccessToken(refreshToken: string): Promise<OAuthTokens> {
+    const params = new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: this.config.clientId,
+      client_secret: this.config.clientSecret,
+    });
+
+    const response = await fetch(this.config.tokenUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params.toString(),
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`LinkedIn token refresh failed: ${error}`);
+    }
+
+    const data = await response.json();
+    return {
+      access_token: data.access_token,
+      expires_in: data.expires_in || 5184000,
+      refresh_token: data.refresh_token,
+      token_type: data.token_type,
+      scope: data.scope,
+    };
   }
 
   async discoverProfiles(accessToken: string): Promise<SocialProfile[]> {

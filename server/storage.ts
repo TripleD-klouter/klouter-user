@@ -50,7 +50,7 @@ import {
   type BillingTier
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 
 // Storage interface for all database operations
 export interface IStorage {
@@ -135,8 +135,10 @@ export interface IStorage {
   getConnector(id: string): Promise<SocialConnector | undefined>;
   getConnectorsByUser(userId: string): Promise<SocialConnector[]>;
   getConnectorByUserAndPlatform(userId: string, platform: string): Promise<SocialConnector | undefined>;
+  getConnectorsNeedingRefresh(hoursBeforeExpiry: number): Promise<SocialConnector[]>;
   createConnector(connector: InsertSocialConnector & { userId: string }): Promise<SocialConnector>;
   updateConnector(id: string, updates: Partial<SocialConnector>): Promise<SocialConnector | undefined>;
+  updateConnectorTokens(id: string, accessToken: string, refreshToken: string | undefined, expiresAt: Date): Promise<SocialConnector | undefined>;
   deleteConnector(id: string): Promise<boolean>;
 
   // Profile operations
@@ -694,6 +696,22 @@ export class DatabaseStorage implements IStorage {
     return connector || undefined;
   }
 
+  async getConnectorsNeedingRefresh(hoursBeforeExpiry: number): Promise<SocialConnector[]> {
+    const thresholdDate = new Date();
+    thresholdDate.setHours(thresholdDate.getHours() + hoursBeforeExpiry);
+    
+    const connectors = await db
+      .select()
+      .from(socialConnectors)
+      .where(and(
+        eq(socialConnectors.isActive, true),
+        sql`${socialConnectors.expiresAt} IS NOT NULL AND ${socialConnectors.expiresAt} < ${thresholdDate.toISOString()}::timestamp`,
+        sql`${socialConnectors.refreshToken} IS NOT NULL`
+      ));
+    
+    return connectors;
+  }
+
   async createConnector(connector: InsertSocialConnector): Promise<SocialConnector> {
     const [newConnector] = await db
       .insert(socialConnectors)
@@ -706,6 +724,26 @@ export class DatabaseStorage implements IStorage {
     const [connector] = await db
       .update(socialConnectors)
       .set({ ...updates, updatedAt: new Date() })
+      .where(eq(socialConnectors.id, id))
+      .returning();
+    return connector || undefined;
+  }
+
+  async updateConnectorTokens(id: string, accessToken: string, refreshToken: string | undefined, expiresAt: Date): Promise<SocialConnector | undefined> {
+    const updates: Partial<SocialConnector> = {
+      accessToken,
+      expiresAt,
+      lastRefreshedAt: new Date(),
+      updatedAt: new Date(),
+    };
+    
+    if (refreshToken) {
+      updates.refreshToken = refreshToken;
+    }
+    
+    const [connector] = await db
+      .update(socialConnectors)
+      .set(updates)
       .where(eq(socialConnectors.id, id))
       .returning();
     return connector || undefined;

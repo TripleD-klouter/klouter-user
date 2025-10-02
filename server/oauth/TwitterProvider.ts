@@ -83,6 +83,40 @@ export class TwitterProvider extends OAuthProvider {
     };
   }
 
+  async refreshAccessToken(refreshToken: string): Promise<OAuthTokens> {
+    const params = new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+
+    const authHeader = Buffer.from(
+      `${this.config.clientId}:${this.config.clientSecret}`
+    ).toString('base64');
+
+    const response = await fetch(this.config.tokenUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Authorization': `Basic ${authHeader}`,
+      },
+      body: params.toString(),
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`Twitter token refresh failed: ${error}`);
+    }
+
+    const data = await response.json();
+    return {
+      access_token: data.access_token,
+      expires_in: data.expires_in || 7200,
+      refresh_token: data.refresh_token,
+      token_type: data.token_type,
+      scope: data.scope,
+    };
+  }
+
   async discoverProfiles(accessToken: string): Promise<SocialProfile[]> {
     const response = await fetch('https://api.twitter.com/2/users/me?user.fields=profile_image_url,public_metrics,username,name', {
       headers: {

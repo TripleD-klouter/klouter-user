@@ -42,14 +42,36 @@ export class FacebookProvider extends OAuthProvider {
 
     return {
       access_token: this.encryptToken(longLivedData.access_token),
-      refresh_token: undefined,
+      refresh_token: this.encryptToken(longLivedData.access_token),
       expires_in: longLivedData.expires_in || 5184000,
       scope: this.config.scopes.join(' '),
     };
   }
 
-  async refreshToken(refreshToken: string): Promise<OAuthTokens> {
-    throw new Error('Facebook uses long-lived tokens; refresh not needed within 60 days');
+  async refreshAccessToken(currentToken: string): Promise<OAuthTokens> {
+    const params = new URLSearchParams({
+      grant_type: 'fb_exchange_token',
+      client_id: this.config.clientId,
+      client_secret: this.config.clientSecret,
+      fb_exchange_token: currentToken,
+    });
+
+    const response = await fetch(`https://graph.facebook.com/v18.0/oauth/access_token?${params.toString()}`, {
+      method: 'GET',
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`Facebook token refresh failed: ${error}`);
+    }
+
+    const data = await response.json();
+    return {
+      access_token: data.access_token,
+      refresh_token: data.access_token,
+      expires_in: data.expires_in || 5184000,
+      scope: this.config.scopes.join(' '),
+    };
   }
 
   async discoverProfiles(accessToken: string): Promise<SocialProfile[]> {

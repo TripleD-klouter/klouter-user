@@ -10,7 +10,7 @@ export const billingTierEnum = z.enum(["basic", "premium", "enterprise"]);
 
 // Permission system enums
 export const featureCategoryEnum = z.enum(["posting", "analytics", "accounts", "team", "admin", "content", "compliance", "agency"]);
-export const auditEventTypeEnum = z.enum(["login", "permission_change", "data_access", "post_create", "user_invite", "role_change"]);
+export const auditEventTypeEnum = z.enum(["login", "permission_change", "data_access", "post_create", "user_invite", "role_change", "token_refreshed", "token_refresh_failed", "connector_added", "profile_shared", "profile_unshared"]);
 export const contentRequestStatusEnum = z.enum(["pending", "generated", "approved", "rejected"]);
 export const approvalStatusEnum = z.enum(["pending", "approved", "rejected", "bypassed"]);
 export const consentTypeEnum = z.enum(["data_processing", "marketing", "analytics", "cookies"]);
