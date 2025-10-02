@@ -89,6 +89,11 @@ export class TokenRefreshService {
     }
 
     const decryptedRefreshToken = (provider as OAuthProvider).decryptToken(encryptedRefreshToken);
+    
+    // Skip migrated placeholder tokens (requires reconnection)
+    if (decryptedRefreshToken === 'MIGRATED_PLACEHOLDER_NO_TOKEN') {
+      throw new Error('Connector has placeholder token from migration - requires reconnection');
+    }
 
     const newTokens = await (provider as any).refreshAccessToken(decryptedRefreshToken);
 

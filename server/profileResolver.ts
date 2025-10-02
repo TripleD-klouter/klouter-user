@@ -116,6 +116,16 @@ export async function resolveProfilesToConnectors(
       const decryptedRefreshToken = connector.refreshToken
         ? provider.decryptToken(connector.refreshToken)
         : null;
+      
+      // Check for migrated placeholder tokens (requires reconnection)
+      if (decryptedAccessToken === 'MIGRATED_PLACEHOLDER_NO_TOKEN') {
+        errors.push({
+          profileId,
+          error: 'Account requires reconnection (migrated from legacy system)',
+          code: 'CONNECTOR_INACTIVE',
+        });
+        continue;
+      }
 
       // 5. Build resolved profile
       resolved.push({

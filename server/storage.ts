@@ -706,7 +706,10 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(socialConnectors.isActive, true),
         sql`${socialConnectors.expiresAt} IS NOT NULL AND ${socialConnectors.expiresAt} < ${thresholdDate.toISOString()}::timestamp`,
-        sql`${socialConnectors.refreshToken} IS NOT NULL`
+        sql`${socialConnectors.refreshToken} IS NOT NULL`,
+        // Exclude migrated placeholders (hadToken: false means no real token to refresh)
+        // Use COALESCE to treat NULL as true (non-migrated connectors should be included)
+        sql`COALESCE((${socialConnectors.metadata}->>'hadToken')::boolean, true) = true`
       ));
     
     return connectors;

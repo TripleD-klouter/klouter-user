@@ -2576,6 +2576,278 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Migration endpoint: social_accounts → connectors/profiles
+  // Admin-only endpoint to migrate legacy data
+  app.post("/api/admin/migrate-social-accounts", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+
+      // Require tenant_admin permission
+      const hasPermission = await storage.hasPermission(tenantId, userId, "manage_connectors");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "Only tenant admins can run migration" });
+      }
+
+      // Get all social_accounts for this tenant
+      const accounts = await db
+        .select()
+        .from(socialAccounts)
+        .where(eq(socialAccounts.tenantId, tenantId));
+
+      const migrationResults = {
+        connectorsCreated: 0,
+        profilesCreated: 0,
+        sharingCreated: 0,
+        postsUpdated: 0,
+        errors: [] as any[],
+      };
+
+      // Migrate each social account
+      for (const account of accounts) {
+        try {
+          // 1. Create or find connector
+          let connector = await db
+            .select()
+            .from(socialConnectors)
+            .where(and(
+              eq(socialConnectors.userId, account.userId),
+              eq(socialConnectors.platform, account.platform)
+            ))
+            .limit(1);
+
+          if (!connector.length) {
+            // Create new connector even if no tokens (for post migration)
+            // Encrypt placeholder tokens if missing to satisfy constraints and prevent decrypt errors
+            let finalAccessToken = account.accessToken;
+            let finalRefreshToken = account.refreshToken;
+            
+            if (!finalAccessToken) {
+              // Encrypt placeholders that will decrypt cleanly but be recognized as invalid
+              finalAccessToken = encryptToken("MIGRATED_PLACEHOLDER_NO_TOKEN");
+              finalRefreshToken = encryptToken("MIGRATED_PLACEHOLDER_NO_TOKEN"); // Also set refresh token
+            }
+            
+            const [newConnector] = await db
+              .insert(socialConnectors)
+              .values({
+                userId: account.userId,
+                platform: account.platform,
+                accessToken: finalAccessToken,
+                refreshToken: finalRefreshToken,
+                expiresAt: account.expiresAt,
+                tokenScopes: [], // Legacy data doesn't have scopes
+                isActive: account.accessToken ? account.isConnected : false, // Mark inactive if no token
+                metadata: {
+                  ...account.metadata,
+                  migrated: true,
+                  hadToken: !!account.accessToken,
+                },
+              })
+              .returning();
+            
+            connector = [newConnector];
+            migrationResults.connectorsCreated++;
+          }
+
+          const connectorId = connector[0].id;
+
+          // 2. Create social profile
+          const existingProfile = await db
+            .select()
+            .from(socialProfiles)
+            .where(and(
+              eq(socialProfiles.connectorId, connectorId),
+              eq(socialProfiles.profileId, account.accountId)
+            ))
+            .limit(1);
+
+          let profileId: string;
+
+          if (!existingProfile.length) {
+            const [newProfile] = await db
+              .insert(socialProfiles)
+              .values({
+                connectorId,
+                platform: account.platform,
+                accountType: "personal", // Default - legacy data doesn't distinguish
+                profileId: account.accountId,
+                profileName: account.accountName,
+                profileHandle: null,
+                profileUrl: null,
+                avatarUrl: null,
+                followerCount: null,
+                canPost: true,
+                metadata: {},
+              })
+              .returning();
+            
+            profileId = newProfile.id;
+            migrationResults.profilesCreated++;
+          } else {
+            profileId = existingProfile[0].id;
+          }
+
+          // 3. Share profile with tenant (if not already shared)
+          const existingSharing = await db
+            .select()
+            .from(tenantSocialProfiles)
+            .where(and(
+              eq(tenantSocialProfiles.tenantId, tenantId),
+              eq(tenantSocialProfiles.profileId, profileId)
+            ))
+            .limit(1);
+
+          if (!existingSharing.length) {
+            await db
+              .insert(tenantSocialProfiles)
+              .values({
+                tenantId,
+                profileId,
+                canPost: true,
+                canViewAnalytics: true,
+                sharedBy: account.userId,
+                isActive: account.isConnected,
+                metadata: {},
+              });
+            
+            migrationResults.sharingCreated++;
+          }
+
+        } catch (error) {
+          migrationResults.errors.push({
+            accountId: account.id,
+            accountName: account.accountName,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
+      // 4. Migrate posts: Update posts that have socialAccountIds but not profileIds
+      // This is complex because we need to map old account IDs to new profile IDs
+      // For now, we'll log this as a separate step
+      const postsToMigrate = await db
+        .select()
+        .from(posts)
+        .where(and(
+          eq(posts.tenantId, tenantId),
+          isNull(posts.profileIds)
+        ));
+
+      for (const post of postsToMigrate) {
+        try {
+          if (post.socialAccountIds && post.socialAccountIds.length > 0) {
+            // Map each socialAccountId to corresponding profileId
+            const profileIds: string[] = [];
+            
+            for (const accountId of post.socialAccountIds) {
+              // Find the social account
+              const account = accounts.find(a => a.id === accountId);
+              if (!account) continue;
+
+              // Find the profile that matches this account
+              const connector = await db
+                .select()
+                .from(socialConnectors)
+                .where(and(
+                  eq(socialConnectors.userId, account.userId),
+                  eq(socialConnectors.platform, account.platform)
+                ))
+                .limit(1);
+
+              if (!connector.length) continue;
+
+              const profile = await db
+                .select()
+                .from(socialProfiles)
+                .where(and(
+                  eq(socialProfiles.connectorId, connector[0].id),
+                  eq(socialProfiles.profileId, account.accountId)
+                ))
+                .limit(1);
+
+              if (profile.length) {
+                profileIds.push(profile[0].id);
+              }
+            }
+
+            // Update the post with profileIds
+            if (profileIds.length > 0) {
+              await db
+                .update(posts)
+                .set({ profileIds })
+                .where(eq(posts.id, post.id));
+              
+              migrationResults.postsUpdated++;
+            }
+          }
+        } catch (error) {
+          migrationResults.errors.push({
+            postId: post.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
+      // Log migration completion to audit trail
+      await storage.createAuditEvent({
+        tenantId,
+        userId,
+        eventType: "data_access",
+        metadataJson: {
+          action: "migration_social_accounts",
+          results: migrationResults,
+          accountsProcessed: accounts.length,
+          timestamp: new Date().toISOString(),
+        }
+      });
+
+      res.json({
+        success: true,
+        message: "Migration completed",
+        results: migrationResults,
+        accountsProcessed: accounts.length,
+      });
+
+    } catch (error) {
+      console.error("Migration error:", error);
+      
+      // Log migration failure to audit trail
+      try {
+        const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+        if (user.length && user[0].currentTenantId) {
+          await storage.createAuditEvent({
+            tenantId: user[0].currentTenantId,
+            userId: req.user!.id,
+            eventType: "data_access",
+            metadataJson: {
+              action: "migration_social_accounts_failed",
+              error: error instanceof Error ? error.message : String(error),
+              timestamp: new Date().toISOString(),
+            }
+          });
+        }
+      } catch (auditError) {
+        console.error("Failed to log migration error:", auditError);
+      }
+      
+      res.status(500).json({ 
+        error: "Migration failed", 
+        details: error instanceof Error ? error.message : String(error) 
+      });
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;
