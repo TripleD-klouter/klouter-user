@@ -36,6 +36,7 @@ import {
 } from './clerk-auth';
 import { createClerkClient } from "@clerk/backend";
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
+import { resolveProfilesToConnectors, groupByPlatform } from './profileResolver';
 
 // Initialize Clerk client for server-side operations
 const clerkClient = createClerkClient({ 
@@ -1039,6 +1040,137 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("LinkedIn posting error:", error);
       res.status(500).json({ error: "Failed to post to LinkedIn" });
+    }
+  });
+
+  // NEW: Profile-based posting endpoint
+  app.post("/api/posts/publish", authenticateClerk, async (req, res) => {
+    const { content, profileIds, mediaUrls } = req.body;
+    
+    if (!content || !profileIds || !Array.isArray(profileIds) || profileIds.length === 0) {
+      return res.status(400).json({ error: "Content and profileIds array are required" });
+    }
+    
+    try {
+      const userId = req.user!.id;
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenantId = user[0].currentTenantId;
+      
+      // Resolve profiles to connectors
+      const { resolved, errors } = await resolveProfilesToConnectors(profileIds, tenantId);
+      
+      if (resolved.length === 0) {
+        return res.status(400).json({ 
+          error: "No valid profiles to post to",
+          profileErrors: errors
+        });
+      }
+      
+      // Group by platform
+      const platformGroups = groupByPlatform(resolved);
+      
+      // Check if all profiles are for the same platform (current limitation)
+      if (platformGroups.size > 1) {
+        return res.status(400).json({ 
+          error: "All profiles must be for the same platform in a single post",
+          platforms: Array.from(platformGroups.keys())
+        });
+      }
+      
+      const results: any[] = [];
+      let overallStatus: 'published' | 'failed' | 'partial' = 'published';
+      
+      // Post to each platform
+      for (const [platform, profiles] of Array.from(platformGroups.entries())) {
+        if (platform === 'linkedin') {
+          for (const profile of profiles) {
+            try {
+              // LinkedIn person or organization URN
+              const linkedInResult = await postToLinkedIn(profile.accessToken, {
+                text: content,
+                personId: profile.profileIdentifier,
+                mediaUrls: mediaUrls || [],
+              });
+              
+              results.push({
+                profileId: profile.profileId,
+                platform,
+                status: 'success',
+                postId: linkedInResult.id,
+                postUrl: linkedInResult.url,
+              });
+            } catch (error) {
+              overallStatus = overallStatus === 'published' ? 'partial' : 'failed';
+              results.push({
+                profileId: profile.profileId,
+                platform,
+                status: 'failed',
+                error: error instanceof Error ? error.message : 'Unknown error',
+              });
+            }
+          }
+        } else {
+          // Platform not yet supported
+          for (const profile of profiles) {
+            results.push({
+              profileId: profile.profileId,
+              platform,
+              status: 'failed',
+              error: `Platform ${platform} not yet supported`,
+            });
+          }
+          overallStatus = 'failed';
+        }
+      }
+      
+      // Determine final status
+      const successCount = results.filter(r => r.status === 'success').length;
+      let dbStatus: 'published' | 'failed' = 'failed';
+      
+      if (successCount === 0) {
+        overallStatus = 'failed';
+        dbStatus = 'failed';
+      } else if (successCount < results.length) {
+        overallStatus = 'partial';
+        dbStatus = 'published'; // Store as published but track partial in postResults
+      } else {
+        overallStatus = 'published';
+        dbStatus = 'published';
+      }
+      
+      // Save post to database
+      const newPost = await db.insert(posts).values({
+        tenantId,
+        userId,
+        content,
+        mediaUrls: mediaUrls || [],
+        platforms: [Array.from(platformGroups.keys())[0]],
+        profileIds: resolved.map(p => p.profileId),
+        status: dbStatus,
+        publishedAt: successCount > 0 ? new Date() : null,
+        postResults: {
+          profiles: results,
+          successCount,
+          totalCount: results.length,
+          isPartial: overallStatus === 'partial',
+        },
+      }).returning();
+      
+      res.json({
+        success: successCount > 0,
+        status: overallStatus,
+        post: newPost[0],
+        results,
+        profileErrors: errors.length > 0 ? errors : undefined,
+      });
+    } catch (error) {
+      console.error("Profile-based posting error:", error);
+      res.status(500).json({ error: "Failed to publish post" });
     }
   });
 

@@ -210,7 +210,8 @@ export const posts = pgTable("posts", {
   content: text("content").notNull(),
   mediaUrls: text("media_urls").array(), // array of object storage URLs for images/videos
   platforms: text("platforms").array().notNull(), // which platforms to post to
-  socialAccountIds: varchar("social_account_ids").array(), // specific accounts to post to
+  profileIds: uuid("profile_ids").array(), // NEW: shared profile IDs to post to (tenant_social_profiles)
+  socialAccountIds: varchar("social_account_ids").array(), // DEPRECATED: kept for migration purposes
   status: text("status").notNull().default("draft"), // draft, scheduled, published, failed
   scheduledFor: timestamp("scheduled_for"),
   publishedAt: timestamp("published_at"),
