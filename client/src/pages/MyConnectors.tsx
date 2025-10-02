@@ -299,7 +299,7 @@ export default function MyConnectors() {
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {availablePlatforms.map(([key, config]) => {
                   const IconComponent = config.icon;
-                  const isDisabled = 'disabled' in config ? config.disabled : false;
+                  const isDisabled = 'disabled' in config ? (config.disabled as boolean) : false;
 
                   return (
                     <Card key={key} data-testid={`card-add-${key}`}>
