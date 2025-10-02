@@ -548,3 +548,181 @@ CREATE INDEX IF NOT EXISTS idx_posts_tenant_user ON posts(tenant_id, user_id);
 COMMENT ON FUNCTION public.current_user_id IS 'Returns the current user ID from session variable app.current_user_id';
 COMMENT ON FUNCTION public.user_has_tenant_access IS 'Checks if the current user has access to the specified tenant';
 COMMENT ON FUNCTION public.is_tenant_admin IS 'Checks if the current user is an admin of the specified tenant';
+
+-- =============================================================================
+-- CONNECTOR/PROFILE ARCHITECTURE TABLES (NEW)
+-- =============================================================================
+
+-- Create social_connectors table
+CREATE TABLE IF NOT EXISTS social_connectors (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  platform text NOT NULL,
+  access_token text NOT NULL,
+  refresh_token text,
+  expires_at timestamp,
+  token_scopes text[],
+  is_active boolean NOT NULL DEFAULT true,
+  last_refreshed_at timestamp,
+  metadata jsonb,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  UNIQUE(user_id, platform)
+);
+
+-- Create social_profiles table
+CREATE TABLE IF NOT EXISTS social_profiles (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  connector_id uuid NOT NULL REFERENCES social_connectors(id) ON DELETE CASCADE,
+  platform text NOT NULL,
+  account_type text NOT NULL,
+  profile_id text NOT NULL,
+  profile_name text NOT NULL,
+  profile_handle text,
+  profile_url text,
+  avatar_url text,
+  follower_count integer,
+  can_post boolean NOT NULL DEFAULT true,
+  metadata jsonb,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  UNIQUE(platform, profile_id)
+);
+
+-- Create tenant_social_profiles table
+CREATE TABLE IF NOT EXISTS tenant_social_profiles (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id varchar NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  profile_id uuid NOT NULL REFERENCES social_profiles(id) ON DELETE CASCADE,
+  can_post boolean NOT NULL DEFAULT true,
+  can_view_analytics boolean NOT NULL DEFAULT true,
+  shared_by text NOT NULL REFERENCES users(id),
+  shared_at timestamp NOT NULL DEFAULT now(),
+  is_active boolean NOT NULL DEFAULT true,
+  metadata jsonb,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  UNIQUE(tenant_id, profile_id)
+);
+
+-- =============================================================================
+-- SOCIAL CONNECTORS TABLE RLS
+-- =============================================================================
+ALTER TABLE social_connectors ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own connectors"
+ON social_connectors FOR SELECT
+USING (user_id = public.current_user_id());
+
+CREATE POLICY "Users can create their own connectors"
+ON social_connectors FOR INSERT
+WITH CHECK (user_id = public.current_user_id());
+
+CREATE POLICY "Users can update their own connectors"
+ON social_connectors FOR UPDATE
+USING (user_id = public.current_user_id());
+
+CREATE POLICY "Users can delete their own connectors"
+ON social_connectors FOR DELETE
+USING (user_id = public.current_user_id());
+
+-- =============================================================================
+-- SOCIAL PROFILES TABLE RLS
+-- =============================================================================
+ALTER TABLE social_profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view profiles from their connectors or shared with their tenant"
+ON social_profiles FOR SELECT
+USING (
+  -- Users can view their own connector profiles
+  connector_id IN (
+    SELECT id FROM social_connectors WHERE user_id = public.current_user_id()
+  )
+  OR
+  -- Users can view profiles shared with their tenant
+  id IN (
+    SELECT profile_id FROM tenant_social_profiles tsp
+    WHERE tsp.is_active = true
+    AND tsp.tenant_id IN (
+      SELECT tenant_id FROM tenant_users
+      WHERE user_id = public.current_user_id()
+      AND is_active = true
+    )
+  )
+);
+
+CREATE POLICY "Users can create profiles via their connectors"
+ON social_profiles FOR INSERT
+WITH CHECK (
+  connector_id IN (
+    SELECT id FROM social_connectors WHERE user_id = public.current_user_id()
+  )
+);
+
+CREATE POLICY "Users can update profiles from their connectors"
+ON social_profiles FOR UPDATE
+USING (
+  connector_id IN (
+    SELECT id FROM social_connectors WHERE user_id = public.current_user_id()
+  )
+);
+
+CREATE POLICY "Users can delete profiles from their connectors"
+ON social_profiles FOR DELETE
+USING (
+  connector_id IN (
+    SELECT id FROM social_connectors WHERE user_id = public.current_user_id()
+  )
+);
+
+-- =============================================================================
+-- TENANT SOCIAL PROFILES TABLE RLS
+-- =============================================================================
+ALTER TABLE tenant_social_profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view shared profiles in their tenant"
+ON tenant_social_profiles FOR SELECT
+USING (
+  tenant_id IN (
+    SELECT tenant_id FROM tenant_users
+    WHERE user_id = public.current_user_id()
+    AND is_active = true
+  )
+);
+
+CREATE POLICY "Users can share profiles to their tenant"
+ON tenant_social_profiles FOR INSERT
+WITH CHECK (
+  shared_by = public.current_user_id()
+  AND tenant_id IN (
+    SELECT tenant_id FROM tenant_users WHERE user_id = public.current_user_id()
+  )
+);
+
+CREATE POLICY "Users can update profiles they shared"
+ON tenant_social_profiles FOR UPDATE
+USING (shared_by = public.current_user_id());
+
+CREATE POLICY "Users can remove profiles they shared"
+ON tenant_social_profiles FOR DELETE
+USING (shared_by = public.current_user_id());
+
+-- =============================================================================
+-- INDEXES FOR CONNECTOR/PROFILE PERFORMANCE
+-- =============================================================================
+
+-- Indexes for social_connectors
+CREATE INDEX IF NOT EXISTS idx_social_connectors_user ON social_connectors(user_id);
+CREATE INDEX IF NOT EXISTS idx_social_connectors_platform ON social_connectors(platform);
+CREATE INDEX IF NOT EXISTS idx_social_connectors_active ON social_connectors(user_id, is_active);
+
+-- Indexes for social_profiles
+CREATE INDEX IF NOT EXISTS idx_social_profiles_connector ON social_profiles(connector_id);
+CREATE INDEX IF NOT EXISTS idx_social_profiles_platform ON social_profiles(platform);
+CREATE INDEX IF NOT EXISTS idx_social_profiles_lookup ON social_profiles(platform, profile_id);
+
+-- Indexes for tenant_social_profiles
+CREATE INDEX IF NOT EXISTS idx_tenant_social_profiles_tenant ON tenant_social_profiles(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_tenant_social_profiles_profile ON tenant_social_profiles(profile_id);
+CREATE INDEX IF NOT EXISTS idx_tenant_social_profiles_shared_by ON tenant_social_profiles(shared_by);
+CREATE INDEX IF NOT EXISTS idx_tenant_social_profiles_active ON tenant_social_profiles(tenant_id, is_active);

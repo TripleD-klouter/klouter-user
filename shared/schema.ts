@@ -124,22 +124,83 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
-// Social Accounts table - now tenant-scoped
+// Social Accounts table - DEPRECATED: Being replaced by connector/profile architecture
+// Kept for migration purposes
 export const socialAccounts = pgTable("social_accounts", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), // KEEPING EXISTING TYPE
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  platform: text("platform").notNull(), // linkedin, twitter, instagram, facebook
+  platform: text("platform").notNull(),
   accountName: text("account_name").notNull(),
-  accountId: text("account_id").notNull(), // platform-specific account ID
-  accessToken: text("access_token"), // encrypted OAuth token - for scheduler service
-  refreshToken: text("refresh_token"), // encrypted refresh token
-  expiresAt: timestamp("expires_at"), // token expiration
+  accountId: text("account_id").notNull(),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  expiresAt: timestamp("expires_at"),
   isConnected: boolean("is_connected").notNull().default(true),
-  metadata: jsonb("metadata"), // platform-specific data like follower count, profile URL, etc.
+  metadata: jsonb("metadata"),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
+
+// NEW CONNECTOR-BASED ARCHITECTURE
+
+// Social Connectors table - OAuth credentials owned by individual team members
+// One connector per user per platform, stores the OAuth tokens
+export const socialConnectors = pgTable("social_connectors", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  platform: text("platform").notNull(), // linkedin, twitter, instagram, facebook
+  accessToken: text("access_token").notNull(), // encrypted OAuth token
+  refreshToken: text("refresh_token"), // encrypted refresh token
+  expiresAt: timestamp("expires_at"),
+  tokenScopes: text("token_scopes").array(), // OAuth scopes granted
+  isActive: boolean("is_active").notNull().default(true),
+  lastRefreshedAt: timestamp("last_refreshed_at"),
+  metadata: jsonb("metadata"), // platform-specific connector data
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueUserPlatform: unique().on(table.userId, table.platform),
+}));
+
+// Social Profiles table - Individual profiles/pages discovered from connectors
+// Can be personal profiles, company pages, Instagram business accounts, etc.
+export const socialProfiles = pgTable("social_profiles", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorId: uuid("connector_id").notNull().references(() => socialConnectors.id, { onDelete: "cascade" }),
+  platform: text("platform").notNull(), // linkedin, twitter, instagram, facebook
+  accountType: text("account_type").notNull(), // personal, company_page, instagram_business, etc.
+  profileId: text("profile_id").notNull(), // platform-specific ID (e.g., LinkedIn URN, Twitter ID)
+  profileName: text("profile_name").notNull(),
+  profileHandle: text("profile_handle"), // @username or vanity URL
+  profileUrl: text("profile_url"),
+  avatarUrl: text("avatar_url"),
+  followerCount: integer("follower_count"),
+  canPost: boolean("can_post").notNull().default(true), // Can the connector post to this profile?
+  metadata: jsonb("metadata"), // platform-specific profile data (e.g., organization URN for LinkedIn)
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniquePlatformProfile: unique().on(table.platform, table.profileId),
+}));
+
+// Tenant Social Profiles table - Join table for sharing profiles with tenants
+// Controls which profiles are available for posting within a tenant
+export const tenantSocialProfiles = pgTable("tenant_social_profiles", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  profileId: uuid("profile_id").notNull().references(() => socialProfiles.id, { onDelete: "cascade" }),
+  canPost: boolean("can_post").notNull().default(true), // Tenant-level posting permission
+  canViewAnalytics: boolean("can_view_analytics").notNull().default(true),
+  sharedBy: text("shared_by").notNull().references(() => users.id), // Who shared this profile
+  sharedAt: timestamp("shared_at").notNull().default(sql`now()`),
+  isActive: boolean("is_active").notNull().default(true),
+  metadata: jsonb("metadata"), // Additional sharing metadata
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueTenantProfile: unique().on(table.tenantId, table.profileId),
+}));
 
 // Posts table - now tenant-scoped  
 export const posts = pgTable("posts", {
@@ -355,6 +416,43 @@ export const insertSocialAccountSchema = createInsertSchema(socialAccounts).pick
   platform: socialPlatformEnum,
 });
 
+// NEW: Connector/Profile insert schemas
+export const insertSocialConnectorSchema = createInsertSchema(socialConnectors).pick({
+  platform: true,
+  accessToken: true,
+  refreshToken: true,
+  expiresAt: true,
+  tokenScopes: true,
+  metadata: true,
+}).extend({
+  platform: socialPlatformEnum,
+});
+
+export const insertSocialProfileSchema = createInsertSchema(socialProfiles).pick({
+  connectorId: true,
+  platform: true,
+  accountType: true,
+  profileId: true,
+  profileName: true,
+  profileHandle: true,
+  profileUrl: true,
+  avatarUrl: true,
+  followerCount: true,
+  canPost: true,
+  metadata: true,
+}).extend({
+  platform: socialPlatformEnum,
+});
+
+export const insertTenantSocialProfileSchema = createInsertSchema(tenantSocialProfiles).pick({
+  tenantId: true,
+  profileId: true,
+  canPost: true,
+  canViewAnalytics: true,
+  sharedBy: true,
+  metadata: true,
+});
+
 export const insertPostSchema = createInsertSchema(posts).pick({
   content: true,
   mediaUrls: true,
@@ -458,6 +556,9 @@ export const insertSubscriptionQuotaSchema = createInsertSchema(subscriptionQuot
 export const updateTenantUserSchema = insertTenantUserSchema.partial();
 export const updateUserSchema = insertUserSchema.partial();
 export const updateSocialAccountSchema = insertSocialAccountSchema.partial();
+export const updateSocialConnectorSchema = insertSocialConnectorSchema.partial();
+export const updateSocialProfileSchema = insertSocialProfileSchema.partial();
+export const updateTenantSocialProfileSchema = insertTenantSocialProfileSchema.partial();
 export const updatePostSchema = insertPostSchema.partial();
 export const updateSubscriptionSchema = insertSubscriptionSchema.partial();
 
@@ -487,6 +588,19 @@ export type UpdateUser = z.infer<typeof updateUserSchema>;
 export type InsertSocialAccount = z.infer<typeof insertSocialAccountSchema>;
 export type SocialAccount = typeof socialAccounts.$inferSelect;
 export type UpdateSocialAccount = z.infer<typeof updateSocialAccountSchema>;
+
+// NEW: Connector/Profile types
+export type InsertSocialConnector = z.infer<typeof insertSocialConnectorSchema>;
+export type SocialConnector = typeof socialConnectors.$inferSelect;
+export type UpdateSocialConnector = z.infer<typeof updateSocialConnectorSchema>;
+
+export type InsertSocialProfile = z.infer<typeof insertSocialProfileSchema>;
+export type SocialProfile = typeof socialProfiles.$inferSelect;
+export type UpdateSocialProfile = z.infer<typeof updateSocialProfileSchema>;
+
+export type InsertTenantSocialProfile = z.infer<typeof insertTenantSocialProfileSchema>;
+export type TenantSocialProfile = typeof tenantSocialProfiles.$inferSelect;
+export type UpdateTenantSocialProfile = z.infer<typeof updateTenantSocialProfileSchema>;
 
 export type InsertPost = z.infer<typeof insertPostSchema>;
 export type Post = typeof posts.$inferSelect;
