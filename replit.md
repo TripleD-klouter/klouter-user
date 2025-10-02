@@ -94,7 +94,7 @@ Implemented a new connector-based architecture to support multiple team members 
 - URN Handling: Stores full LinkedIn URNs (urn:li:person:xxx, urn:li:organization:xxx) for correct API posting
 - PKCE Support: Twitter provider generates code_verifier/code_challenge per request, stores verifier in OAuth state map
 - Facebook Token Management: Exchanges short-lived for long-lived tokens (60-day expiry), page-specific tokens stored in profile metadata
-- Instagram Integration: Discovered via Facebook Pages, requires profile_platform in post metadata to route to Instagram API
+- Instagram Integration: Discovered via Facebook Pages, auto-detects platform via facebook_page_id in metadata for correct routing
 
 **API Endpoints:**
 - `GET /api/connectors/:platform/auth` - Generate OAuth URL with CSRF state
