@@ -5,6 +5,7 @@ import { ProviderFactory, type SupportedPlatform } from './oauth/ProviderFactory
 import { z } from 'zod';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
+import { users } from '../shared/schema';
 
 export function registerConnectorRoutes(app: Express) {
   
@@ -28,6 +29,17 @@ export function registerConnectorRoutes(app: Express) {
     try {
       const platform = req.params.platform as SupportedPlatform;
       const userId = req.user!.id;
+      
+      const user = await db.select().from(users).where(sql`${users.id} = ${userId}`).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      const hasPermission = await storage.hasPermission(tenantId, userId, "connect_accounts");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to connect social accounts" });
+      }
       
       if (!ProviderFactory.isPlatformSupported(platform)) {
         return res.status(400).json({ error: `Unsupported platform: ${platform}` });
@@ -165,6 +177,18 @@ export function registerConnectorRoutes(app: Express) {
   app.get("/api/connectors", authenticateClerk, async (req, res) => {
     try {
       const userId = req.user!.id;
+      
+      const user = await db.select().from(users).where(sql`${users.id} = ${userId}`).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      const hasPermission = await storage.hasPermission(tenantId, userId, "view_connectors");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to view connectors" });
+      }
+      
       const connectors = await storage.getConnectorsByUser(userId);
       
       const connectorsWithProfiles = await Promise.all(
@@ -190,6 +214,17 @@ export function registerConnectorRoutes(app: Express) {
     try {
       const connectorId = req.params.id;
       const userId = req.user!.id;
+
+      const user = await db.select().from(users).where(sql`${users.id} = ${userId}`).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      const hasPermission = await storage.hasPermission(tenantId, userId, "manage_connectors");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to manage connectors" });
+      }
 
       const connector = await storage.getConnector(connectorId);
       if (!connector) {
@@ -221,6 +256,11 @@ export function registerConnectorRoutes(app: Express) {
       const tenantUser = await storage.getTenantUser(tenantId, userId);
       if (!tenantUser || !tenantUser.isActive) {
         return res.status(403).json({ error: 'You do not have access to this tenant' });
+      }
+
+      const hasPermission = await storage.hasPermission(tenantId, userId, "share_profiles");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to share profiles with the team" });
       }
 
       const sharedProfiles = [];
@@ -276,6 +316,11 @@ export function registerConnectorRoutes(app: Express) {
         return res.status(400).json({ error: 'No tenant selected' });
       }
 
+      const hasPermission = await storage.hasPermission(tenantId, userId, "view_connectors");
+      if (!hasPermission) {
+        return res.status(403).json({ error: "You don't have permission to view shared profiles" });
+      }
+
       await setRLSUserId(userId);
 
       const sharedProfileRecords = await storage.getSharedProfiles(tenantId);
@@ -312,6 +357,15 @@ export function registerConnectorRoutes(app: Express) {
 
       if (share.sharedBy !== userId) {
         return res.status(403).json({ error: 'Not authorized to unshare this profile' });
+      }
+
+      const user = await db.select().from(users).where(sql`${users.id} = ${userId}`).limit(1);
+      if (user.length && user[0].currentTenantId) {
+        const tenantId = user[0].currentTenantId;
+        const hasPermission = await storage.hasPermission(tenantId, userId, "share_profiles");
+        if (!hasPermission) {
+          return res.status(403).json({ error: "You don't have permission to manage shared profiles" });
+        }
       }
 
       const success = await storage.unshareProfile(shareId);
