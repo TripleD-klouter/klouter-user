@@ -4,7 +4,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 // Platform type definitions and enums
-export const socialPlatformEnum = z.enum(["linkedin", "twitter", "instagram", "facebook"]);
+export const socialPlatformEnum = z.enum(["linkedin", "twitter", "instagram", "facebook", "tiktok", "threads"]);
 export const postStatusEnum = z.enum(["draft", "scheduled", "published", "failed"]);
 export const billingTierEnum = z.enum(["basic", "premium", "enterprise"]);
 

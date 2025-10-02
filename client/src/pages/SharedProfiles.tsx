@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Linkedin, Twitter, Instagram, Facebook, Trash2, Users } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, Trash2, Users, Video, MessageCircle } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -37,6 +37,16 @@ const platformConfig = {
     icon: Facebook,
     name: "Facebook",
     color: "text-blue-700",
+  },
+  tiktok: {
+    icon: Video,
+    name: "TikTok",
+    color: "text-gray-900 dark:text-gray-100",
+  },
+  threads: {
+    icon: MessageCircle,
+    name: "Threads",
+    color: "text-gray-800 dark:text-gray-200",
   }
 };
 

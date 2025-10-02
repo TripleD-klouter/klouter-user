@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Linkedin, Twitter, Instagram, Facebook, Plus, ExternalLink, AlertCircle } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, Plus, ExternalLink, AlertCircle, Video, MessageCircle } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams } from "wouter";
 import { useToast } from "@/hooks/use-toast";
@@ -22,7 +22,7 @@ const platformConfig = {
     name: "X (Twitter)",
     color: "text-gray-800 dark:text-gray-200",
     description: "Real-time updates and conversations",
-    available: true,
+    available: false,
     authUrl: "/api/connectors/twitter/auth"
   },
   instagram: {
@@ -40,6 +40,22 @@ const platformConfig = {
     description: "Social networking and community engagement",
     available: true,
     authUrl: "/api/connectors/facebook/auth"
+  },
+  tiktok: {
+    icon: Video,
+    name: "TikTok",
+    color: "text-gray-900 dark:text-gray-100",
+    description: "Short-form video content and viral trends",
+    available: false,
+    authUrl: ""
+  },
+  threads: {
+    icon: MessageCircle,
+    name: "Threads",
+    color: "text-gray-800 dark:text-gray-200",
+    description: "Text-based conversations and community",
+    available: false,
+    authUrl: ""
   }
 };
 

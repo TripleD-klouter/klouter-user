@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Linkedin, Twitter, Instagram, Facebook, Plus, Trash2, Share2, CheckCircle2 } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, Plus, Trash2, Share2, CheckCircle2, Video, MessageCircle } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -41,6 +41,18 @@ const platformConfig = {
     name: "Instagram",
     color: "text-pink-600",
     description: "Connect via Facebook (discovers Instagram business accounts)",
+  },
+  tiktok: {
+    icon: Video,
+    name: "TikTok",
+    color: "text-gray-900 dark:text-gray-100",
+    description: "Short-form video content and viral trends",
+  },
+  threads: {
+    icon: MessageCircle,
+    name: "Threads",
+    color: "text-gray-800 dark:text-gray-200",
+    description: "Text-based conversations and community",
   }
 };
 

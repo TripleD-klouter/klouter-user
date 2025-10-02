@@ -21,7 +21,9 @@ import {
   Facebook,
   Users,
   Link2,
-  Share2
+  Share2,
+  Video,
+  MessageCircle
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
@@ -51,6 +53,8 @@ const socialPlatforms = [
   { title: "X (Twitter)", icon: Twitter, color: "text-gray-800 dark:text-gray-200", key: "twitter" as const },
   { title: "Instagram", icon: Instagram, color: "text-pink-600", key: "instagram" as const },
   { title: "Facebook", icon: Facebook, color: "text-blue-700", key: "facebook" as const },
+  { title: "TikTok", icon: Video, color: "text-gray-900 dark:text-gray-100", key: "tiktok" as const },
+  { title: "Threads", icon: MessageCircle, color: "text-gray-800 dark:text-gray-200", key: "threads" as const },
 ];
 
 export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
@@ -69,6 +73,8 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
     twitter: 0,
     instagram: 0,
     facebook: 0,
+    tiktok: 0,
+    threads: 0,
   };
   
   if (accountsData?.accounts) {

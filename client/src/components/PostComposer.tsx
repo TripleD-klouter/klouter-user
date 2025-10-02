@@ -4,7 +4,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Calendar, Clock, Image as ImageIcon, Send, Loader2 } from "lucide-react";
-import { Linkedin, Twitter, Instagram, Facebook } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 
 interface SocialAccount {
   id: string;
-  platform: "linkedin" | "twitter" | "instagram" | "facebook";
+  platform: "linkedin" | "twitter" | "instagram" | "facebook" | "tiktok" | "threads";
   accountName: string;
   isConnected: boolean;
   metadata?: {
@@ -27,6 +27,8 @@ const platformConfig = {
   twitter: { icon: Twitter, name: "X", color: "text-gray-800 dark:text-gray-200" },
   instagram: { icon: Instagram, name: "Instagram", color: "text-pink-600" },
   facebook: { icon: Facebook, name: "Facebook", color: "text-blue-700" },
+  tiktok: { icon: Video, name: "TikTok", color: "text-gray-900 dark:text-gray-100" },
+  threads: { icon: MessageCircle, name: "Threads", color: "text-gray-800 dark:text-gray-200" },
 };
 
 export function PostComposer() {

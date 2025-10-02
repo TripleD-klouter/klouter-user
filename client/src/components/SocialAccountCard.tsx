@@ -1,11 +1,11 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Linkedin, Twitter, Instagram, Facebook, CheckCircle, XCircle, AlertCircle } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, CheckCircle, XCircle, AlertCircle, Video, MessageCircle } from "lucide-react";
 import { useState } from "react";
 
 interface SocialAccountCardProps {
-  platform: "linkedin" | "twitter" | "instagram" | "facebook";
+  platform: "linkedin" | "twitter" | "instagram" | "facebook" | "tiktok" | "threads";
   accountName?: string;
   followers?: number;
   isConnected: boolean;
@@ -38,6 +38,18 @@ const platformConfig = {
     name: "Facebook",
     color: "text-blue-700 dark:text-blue-300",
     bgColor: "bg-blue-50 dark:bg-blue-950",
+  },
+  tiktok: {
+    icon: Video,
+    name: "TikTok",
+    color: "text-gray-900 dark:text-gray-100",
+    bgColor: "bg-gray-50 dark:bg-gray-950",
+  },
+  threads: {
+    icon: MessageCircle,
+    name: "Threads",
+    color: "text-gray-800 dark:text-gray-200",
+    bgColor: "bg-gray-50 dark:bg-gray-950",
   },
 };
 
