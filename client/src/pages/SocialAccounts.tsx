@@ -22,24 +22,24 @@ const platformConfig = {
     name: "X (Twitter)",
     color: "text-gray-800 dark:text-gray-200",
     description: "Real-time updates and conversations",
-    available: false,
-    authUrl: null
+    available: true,
+    authUrl: "/api/connectors/twitter/auth"
   },
   instagram: {
     icon: Instagram,
     name: "Instagram",
     color: "text-pink-600",
-    description: "Visual content and stories",
-    available: false,
-    authUrl: null
+    description: "Visual content and stories (via Facebook)",
+    available: true,
+    authUrl: "/api/connectors/facebook/auth"
   },
   facebook: {
     icon: Facebook,
     name: "Facebook",
     color: "text-blue-700",
     description: "Social networking and community engagement",
-    available: false,
-    authUrl: null
+    available: true,
+    authUrl: "/api/connectors/facebook/auth"
   }
 };
 

@@ -37,12 +37,25 @@ export function PostComposer() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
-  // Fetch all connected social accounts
-  const { data: accountsData, isLoading: accountsLoading } = useQuery<{
-    accounts: SocialAccount[];
-  }>({ queryKey: ['/api/social/accounts'] });
+  // Fetch shared profiles (new connector/profile architecture)
+  const { data: profilesData, isLoading: accountsLoading } = useQuery<{
+    profiles: Array<{
+      id: string;
+      profileId: string;
+      platform: string;
+      displayName: string;
+      profileType: string;
+      canPost: boolean;
+    }>;
+  }>({ queryKey: ['/api/profiles/shared'] });
 
-  const allAccounts = accountsData?.accounts || [];
+  const allAccounts = (profilesData?.profiles || []).map(p => ({
+    id: p.id, // Use profile share ID
+    platform: p.platform,
+    accountName: p.displayName,
+    isConnected: p.canPost,
+    metadata: {}, // Empty metadata for now
+  }));
   const connectedAccounts = allAccounts.filter(acc => acc.isConnected);
 
   const handleAccountToggle = (accountId: string) => {
@@ -53,14 +66,16 @@ export function PostComposer() {
     );
   };
 
-  // LinkedIn posting mutation
-  const postToLinkedInMutation = useMutation({
-    mutationFn: async ({ content, accountId }: { content: string; accountId: string }) => {
-      const response = await apiRequest('POST', '/api/social/linkedin/post', { content, accountId });
+  // Multi-platform posting mutation using new /api/posts/publish endpoint
+  const publishPostMutation = useMutation({
+    mutationFn: async ({ content, profileIds }: { content: string; profileIds: string[] }) => {
+      const response = await apiRequest('POST', '/api/posts/publish', { 
+        content, 
+        profileIds 
+      });
       return response.json();
     },
-    onSuccess: (data) => {
-      // Don't clear form here - let handlePostNow manage it after all posts complete
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
       queryClient.invalidateQueries({ queryKey: ['/api/analytics'] });
     },
@@ -68,7 +83,7 @@ export function PostComposer() {
       toast({ 
         variant: "destructive",
         title: "Posting Failed", 
-        description: error.message || "Failed to publish post to LinkedIn" 
+        description: error.message || "Failed to publish post" 
       });
     }
   });
@@ -84,53 +99,40 @@ export function PostComposer() {
       return;
     }
     
-    // Capture content before posting to prevent clearing during loop
-    const contentToPost = postText.trim();
-    
-    // Get selected accounts
-    const selectedAccounts = allAccounts.filter(acc => selectedAccountIds.includes(acc.id));
-    const linkedinAccounts = selectedAccounts.filter(acc => acc.platform === "linkedin");
-    const otherAccounts = selectedAccounts.filter(acc => acc.platform !== "linkedin");
-    
-    // Post to LinkedIn accounts with better error handling
-    const postResults = await Promise.allSettled(
-      linkedinAccounts.map(account => 
-        postToLinkedInMutation.mutateAsync({
-          content: contentToPost,
-          accountId: account.id
-        }).then(() => ({ account, success: true }))
-          .catch(error => ({ account, success: false, error }))
-      )
-    );
-    
-    // Process results and show detailed feedback
-    const successful = postResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
-    const failed = postResults.filter(r => r.status === 'fulfilled' && !r.value.success).length;
-    
-    if (successful > 0) {
-      toast({
-        title: "Posts Published!",
-        description: `Successfully posted to ${successful} LinkedIn account${successful !== 1 ? 's' : ''}${failed > 0 ? `, ${failed} failed` : ''}.`
+    try {
+      const result = await publishPostMutation.mutateAsync({
+        content: postText.trim(),
+        profileIds: selectedAccountIds
       });
-      // Only clear the form after all posts are processed
-      setPostText("");
-      setSelectedAccountIds([]);
-    }
-    
-    if (failed > 0) {
+      
+      // Handle response
+      if (result.success) {
+        const { results } = result;
+        const successful = results?.successCount || 0;
+        const failed = results?.totalCount ? results.totalCount - successful : 0;
+        
+        if (successful > 0) {
+          toast({
+            title: "Posts Published!",
+            description: `Successfully posted to ${successful} profile${successful !== 1 ? 's' : ''}${failed > 0 ? `, ${failed} failed` : ''}.`
+          });
+          setPostText("");
+          setSelectedAccountIds([]);
+        }
+        
+        if (failed > 0 && successful === 0) {
+          toast({
+            variant: "destructive",
+            title: "All Posts Failed",
+            description: "Failed to post to any profiles. Please check your connections and try again."
+          });
+        }
+      }
+    } catch (error: any) {
       toast({
         variant: "destructive",
-        title: "Some Posts Failed",
-        description: `${failed} account${failed !== 1 ? 's' : ''} failed to post. Please try again.`
-      });
-    }
-    
-    // Show message for other platforms
-    if (otherAccounts.length > 0) {
-      const otherPlatforms = Array.from(new Set(otherAccounts.map(acc => acc.platform)));
-      toast({ 
-        title: "Coming Soon", 
-        description: `${otherPlatforms.join(", ")} integration will be available soon` 
+        title: "Posting Failed",
+        description: error.message || "An error occurred while posting"
       });
     }
   };
@@ -250,7 +252,7 @@ export function PostComposer() {
           ) : (
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {connectedAccounts.map((account) => {
-                const config = platformConfig[account.platform];
+                const config = platformConfig[account.platform as keyof typeof platformConfig];
                 const Icon = config.icon;
                 const isSelected = selectedAccountIds.includes(account.id);
                 
@@ -274,11 +276,6 @@ export function PostComposer() {
                         >
                           {account.accountName}
                         </label>
-                        {account.metadata?.email && (
-                          <span className="text-xs text-muted-foreground">
-                            {account.metadata.email}
-                          </span>
-                        )}
                       </div>
                       <Badge variant="secondary" className="text-xs">
                         {config.name}
@@ -310,11 +307,11 @@ export function PostComposer() {
         <div className="flex gap-2 pt-4">
           <Button
             onClick={handlePostNow}
-            disabled={!postText.trim() || selectedAccountIds.length === 0 || isOverLimit || postToLinkedInMutation.isPending}
+            disabled={!postText.trim() || selectedAccountIds.length === 0 || isOverLimit || publishPostMutation.isPending}
             className="flex-1"
             data-testid="button-post-now"
           >
-            {postToLinkedInMutation.isPending ? (
+            {publishPostMutation.isPending ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                 Posting...
@@ -349,7 +346,7 @@ export function PostComposer() {
               {selectedAccountIds.map((accountId) => {
                 const account = allAccounts.find(acc => acc.id === accountId);
                 if (!account) return null;
-                const config = platformConfig[account.platform];
+                const config = platformConfig[account.platform as keyof typeof platformConfig];
                 return (
                   <Badge key={accountId} variant="secondary" className="text-xs">
                     {account.accountName} ({config.name})
