@@ -526,6 +526,7 @@ export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
 });
 
 export const insertAuditEventSchema = createInsertSchema(auditEvents).pick({
+  userId: true,
   eventType: true,
   resourceType: true,
   resourceId: true,
