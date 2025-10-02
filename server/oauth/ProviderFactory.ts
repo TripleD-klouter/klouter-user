@@ -1,5 +1,6 @@
 import { OAuthProvider } from './OAuthProvider';
 import { LinkedInProvider } from './LinkedInProvider';
+import { TwitterProvider } from './TwitterProvider';
 
 export type SupportedPlatform = 'linkedin' | 'twitter' | 'facebook' | 'instagram';
 
@@ -20,7 +21,7 @@ export class ProviderFactory {
       case 'linkedin':
         return new LinkedInProvider();
       case 'twitter':
-        throw new Error('Twitter provider not yet implemented');
+        return new TwitterProvider();
       case 'facebook':
         throw new Error('Facebook provider not yet implemented');
       case 'instagram':

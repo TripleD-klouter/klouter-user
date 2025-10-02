@@ -28,8 +28,7 @@ const platformConfig = {
     icon: Twitter,
     name: "X (Twitter)",
     color: "text-gray-800 dark:text-gray-200",
-    description: "Coming soon",
-    disabled: true,
+    description: "Connect your Twitter/X account",
   },
   instagram: {
     icon: Instagram,

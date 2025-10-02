@@ -8,11 +8,16 @@ import { sql } from 'drizzle-orm';
 
 export function registerConnectorRoutes(app: Express) {
   
-  const oauthStates = new Map<string, { userId: string; platform: string; createdAt: number }>();
+  const oauthStates = new Map<string, { 
+    userId: string; 
+    platform: string; 
+    createdAt: number;
+    codeVerifier?: string;
+  }>();
   
   setInterval(() => {
     const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
-    for (const [state, data] of oauthStates.entries()) {
+    for (const [state, data] of Array.from(oauthStates.entries())) {
       if (data.createdAt < fiveMinutesAgo) {
         oauthStates.delete(state);
       }
@@ -29,11 +34,16 @@ export function registerConnectorRoutes(app: Express) {
       }
 
       const provider = ProviderFactory.getProvider(platform);
-      const { url, state } = provider.generateAuthUrl();
+      const authResult = provider.generateAuthUrl() as { url: string; state: string; codeVerifier?: string };
       
-      oauthStates.set(state, { userId, platform, createdAt: Date.now() });
+      oauthStates.set(authResult.state, { 
+        userId, 
+        platform, 
+        createdAt: Date.now(),
+        codeVerifier: authResult.codeVerifier
+      });
       
-      res.json({ authUrl: url, state });
+      res.json({ authUrl: authResult.url, state: authResult.state });
     } catch (error) {
       console.error('Error generating auth URL:', error);
       res.status(500).json({ error: 'Failed to generate auth URL' });
@@ -68,6 +78,10 @@ export function registerConnectorRoutes(app: Express) {
       }
 
       const provider = ProviderFactory.getProvider(platform);
+
+      if (platform === 'twitter' && storedState.codeVerifier) {
+        (provider as any).setCodeVerifier(storedState.codeVerifier);
+      }
 
       const tokens = await provider.exchangeCodeForToken(code);
 
@@ -127,7 +141,7 @@ export function registerConnectorRoutes(app: Express) {
         } else {
           await storage.createProfile({
             connectorId: connector!.id,
-            platform: profileData.platform,
+            platform: profileData.platform as any,
             accountType: profileData.account_type,
             profileId: profileData.profile_id,
             profileName: profileData.profile_name,

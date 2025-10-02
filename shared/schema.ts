@@ -418,11 +418,14 @@ export const insertSocialAccountSchema = createInsertSchema(socialAccounts).pick
 
 // NEW: Connector/Profile insert schemas
 export const insertSocialConnectorSchema = createInsertSchema(socialConnectors).pick({
+  userId: true,
   platform: true,
   accessToken: true,
   refreshToken: true,
   expiresAt: true,
   tokenScopes: true,
+  isActive: true,
+  lastRefreshedAt: true,
   metadata: true,
 }).extend({
   platform: socialPlatformEnum,
@@ -450,6 +453,7 @@ export const insertTenantSocialProfileSchema = createInsertSchema(tenantSocialPr
   canPost: true,
   canViewAnalytics: true,
   sharedBy: true,
+  isActive: true,
   metadata: true,
 });
 
