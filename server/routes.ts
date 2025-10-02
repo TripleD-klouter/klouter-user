@@ -80,13 +80,15 @@ import { ObjectPermission } from './objectAcl';
 import { db } from './db';
 import { eq, and, or, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-// Direct Stripe integration approach (removed complex sync engine)
+import { registerConnectorRoutes } from './connectorRoutes';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2025-08-27.basil',
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  registerConnectorRoutes(app);
+  
   // Public endpoint to get Clerk configuration
   app.get("/api/config/clerk", (req, res) => {
     res.json({ 

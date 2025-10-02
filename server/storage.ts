@@ -12,6 +12,9 @@ import {
   postApprovals,
   subscriptionQuotas,
   userConsents,
+  socialConnectors,
+  socialProfiles,
+  tenantSocialProfiles,
   type User, 
   type InsertUser,
   type SocialAccount,
@@ -37,6 +40,12 @@ import {
   type InsertSubscriptionQuota,
   type UserConsent,
   type InsertUserConsent,
+  type SocialConnector,
+  type InsertSocialConnector,
+  type SocialProfile,
+  type InsertSocialProfile,
+  type TenantSocialProfile,
+  type InsertTenantSocialProfile,
   type SocialPlatform,
   type BillingTier
 } from "@shared/schema";
@@ -121,6 +130,29 @@ export interface IStorage {
   getUserConsents(userId: string, tenantId: string): Promise<UserConsent[]>;
   createUserConsent(consent: InsertUserConsent & { userId: string; tenantId: string }): Promise<UserConsent>;
   updateUserConsent(id: string, updates: Partial<UserConsent>): Promise<UserConsent | undefined>;
+
+  // Connector operations
+  getConnector(id: string): Promise<SocialConnector | undefined>;
+  getConnectorsByUser(userId: string): Promise<SocialConnector[]>;
+  getConnectorByUserAndPlatform(userId: string, platform: string): Promise<SocialConnector | undefined>;
+  createConnector(connector: InsertSocialConnector & { userId: string }): Promise<SocialConnector>;
+  updateConnector(id: string, updates: Partial<SocialConnector>): Promise<SocialConnector | undefined>;
+  deleteConnector(id: string): Promise<boolean>;
+
+  // Profile operations
+  getProfile(id: string): Promise<SocialProfile | undefined>;
+  getProfilesByConnector(connectorId: string): Promise<SocialProfile[]>;
+  getProfileByPlatformAndProfileId(platform: string, profileId: string): Promise<SocialProfile | undefined>;
+  createProfile(profile: InsertSocialProfile & { connectorId: string }): Promise<SocialProfile>;
+  updateProfile(id: string, updates: Partial<SocialProfile>): Promise<SocialProfile | undefined>;
+  deleteProfile(id: string): Promise<boolean>;
+
+  // Tenant profile sharing operations
+  getSharedProfiles(tenantId: string): Promise<TenantSocialProfile[]>;
+  getSharedProfile(tenantId: string, profileId: string): Promise<TenantSocialProfile | undefined>;
+  shareProfileWithTenant(share: InsertTenantSocialProfile & { isActive?: boolean }): Promise<TenantSocialProfile>;
+  updateSharedProfile(id: string, updates: Partial<TenantSocialProfile>): Promise<TenantSocialProfile | undefined>;
+  unshareProfile(id: string): Promise<boolean>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -632,6 +664,160 @@ export class DatabaseStorage implements IStorage {
       .where(eq(userConsents.id, id))
       .returning();
     return consent || undefined;
+  }
+
+  // Connector operations
+  async getConnector(id: string): Promise<SocialConnector | undefined> {
+    const [connector] = await db
+      .select()
+      .from(socialConnectors)
+      .where(eq(socialConnectors.id, id));
+    return connector || undefined;
+  }
+
+  async getConnectorsByUser(userId: string): Promise<SocialConnector[]> {
+    return await db
+      .select()
+      .from(socialConnectors)
+      .where(eq(socialConnectors.userId, userId))
+      .orderBy(desc(socialConnectors.createdAt));
+  }
+
+  async getConnectorByUserAndPlatform(userId: string, platform: string): Promise<SocialConnector | undefined> {
+    const [connector] = await db
+      .select()
+      .from(socialConnectors)
+      .where(and(
+        eq(socialConnectors.userId, userId),
+        eq(socialConnectors.platform, platform)
+      ));
+    return connector || undefined;
+  }
+
+  async createConnector(connector: InsertSocialConnector): Promise<SocialConnector> {
+    const [newConnector] = await db
+      .insert(socialConnectors)
+      .values(connector)
+      .returning();
+    return newConnector;
+  }
+
+  async updateConnector(id: string, updates: Partial<SocialConnector>): Promise<SocialConnector | undefined> {
+    const [connector] = await db
+      .update(socialConnectors)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(socialConnectors.id, id))
+      .returning();
+    return connector || undefined;
+  }
+
+  async deleteConnector(id: string): Promise<boolean> {
+    const result = await db
+      .delete(socialConnectors)
+      .where(eq(socialConnectors.id, id))
+      .returning();
+    return result.length > 0;
+  }
+
+  // Profile operations
+  async getProfile(id: string): Promise<SocialProfile | undefined> {
+    const [profile] = await db
+      .select()
+      .from(socialProfiles)
+      .where(eq(socialProfiles.id, id));
+    return profile || undefined;
+  }
+
+  async getProfilesByConnector(connectorId: string): Promise<SocialProfile[]> {
+    return await db
+      .select()
+      .from(socialProfiles)
+      .where(eq(socialProfiles.connectorId, connectorId))
+      .orderBy(socialProfiles.profileName);
+  }
+
+  async getProfileByPlatformAndProfileId(platform: string, profileId: string): Promise<SocialProfile | undefined> {
+    const [profile] = await db
+      .select()
+      .from(socialProfiles)
+      .where(and(
+        eq(socialProfiles.platform, platform),
+        eq(socialProfiles.profileId, profileId)
+      ));
+    return profile || undefined;
+  }
+
+  async createProfile(profile: InsertSocialProfile): Promise<SocialProfile> {
+    const [newProfile] = await db
+      .insert(socialProfiles)
+      .values(profile)
+      .returning();
+    return newProfile;
+  }
+
+  async updateProfile(id: string, updates: Partial<SocialProfile>): Promise<SocialProfile | undefined> {
+    const [profile] = await db
+      .update(socialProfiles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(socialProfiles.id, id))
+      .returning();
+    return profile || undefined;
+  }
+
+  async deleteProfile(id: string): Promise<boolean> {
+    const result = await db
+      .delete(socialProfiles)
+      .where(eq(socialProfiles.id, id))
+      .returning();
+    return result.length > 0;
+  }
+
+  // Tenant profile sharing operations
+  async getSharedProfiles(tenantId: string): Promise<TenantSocialProfile[]> {
+    return await db
+      .select()
+      .from(tenantSocialProfiles)
+      .where(and(
+        eq(tenantSocialProfiles.tenantId, tenantId),
+        eq(tenantSocialProfiles.isActive, true)
+      ))
+      .orderBy(desc(tenantSocialProfiles.sharedAt));
+  }
+
+  async getSharedProfile(tenantId: string, profileId: string): Promise<TenantSocialProfile | undefined> {
+    const [share] = await db
+      .select()
+      .from(tenantSocialProfiles)
+      .where(and(
+        eq(tenantSocialProfiles.tenantId, tenantId),
+        eq(tenantSocialProfiles.profileId, profileId)
+      ));
+    return share || undefined;
+  }
+
+  async shareProfileWithTenant(share: InsertTenantSocialProfile): Promise<TenantSocialProfile> {
+    const [newShare] = await db
+      .insert(tenantSocialProfiles)
+      .values(share)
+      .returning();
+    return newShare;
+  }
+
+  async updateSharedProfile(id: string, updates: Partial<TenantSocialProfile>): Promise<TenantSocialProfile | undefined> {
+    const [share] = await db
+      .update(tenantSocialProfiles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(tenantSocialProfiles.id, id))
+      .returning();
+    return share || undefined;
+  }
+
+  async unshareProfile(id: string): Promise<boolean> {
+    const result = await db
+      .delete(tenantSocialProfiles)
+      .where(eq(tenantSocialProfiles.id, id))
+      .returning();
+    return result.length > 0;
   }
 }
 
