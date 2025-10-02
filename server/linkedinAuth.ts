@@ -35,6 +35,7 @@ export function generateLinkedInAuthUrl(): { url: string; state: string } {
     redirect_uri: LINKEDIN_CONFIG.redirectUri,
     state,
     scope: LINKEDIN_CONFIG.scopes.join(' '),
+    prompt: 'consent',
   });
 
   const url = `${LINKEDIN_CONFIG.authUrl}?${params.toString()}`;
