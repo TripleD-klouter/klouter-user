@@ -54,7 +54,7 @@ export function PostComposer() {
   }>({ queryKey: ['/api/profiles/shared'] });
 
   const allAccounts = (profilesData?.profiles || []).map(p => ({
-    id: p.id, // Use profile share ID
+    id: p.profileId, // Use actual profile ID for posting
     platform: p.platform,
     accountName: p.displayName,
     isConnected: p.canPost,
