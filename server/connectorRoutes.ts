@@ -137,7 +137,6 @@ export function registerConnectorRoutes(app: Express) {
       const decryptedAccessToken = provider.decryptToken(connector!.accessToken);
       const profiles = await provider.discoverProfiles(decryptedAccessToken);
 
-      const user = await storage.getUser(userId);
       const tenantId = user?.currentTenantId;
 
       for (const profileData of profiles) {
