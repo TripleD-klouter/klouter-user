@@ -695,29 +695,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const tenantId = user[0].currentTenantId;
       
-      // Fetch actual social accounts from database - FIXED: Remove non-existent columns
-      const accounts = await db.select({
-        id: socialAccounts.id,
-        platform: socialAccounts.platform,
-        accountName: socialAccounts.accountName,
-        metadata: socialAccounts.metadata, // Contains follower count and other data
-        isConnected: socialAccounts.isConnected, 
-        accountId: socialAccounts.accountId,
+      // Fetch shared profiles from NEW connector/profile architecture
+      const sharedProfiles = await db.select({
+        id: tenantSocialProfiles.id,
+        platform: socialProfiles.platform,
+        profileName: socialProfiles.profileName,
+        profileId: socialProfiles.profileId,
+        followerCount: socialProfiles.followerCount,
+        canPost: tenantSocialProfiles.canPost,
+        metadata: socialProfiles.metadata,
       })
-      .from(socialAccounts)
-      .where(eq(socialAccounts.tenantId, tenantId));
+      .from(tenantSocialProfiles)
+      .innerJoin(socialProfiles, eq(tenantSocialProfiles.profileId, socialProfiles.id))
+      .where(eq(tenantSocialProfiles.tenantId, tenantId));
       
-      // Transform to frontend format - FIXED: Add missing ID field and account details
-      const formattedAccounts = accounts.map(account => ({
-        id: account.id, // CRITICAL: Add missing ID field for frontend rendering
-        platform: account.platform,
-        accountName: account.accountName,
-        accountId: account.accountId, // Platform-specific account identifier
-        followers: (account.metadata as any)?.followerCount || 0, // Extract from metadata
-        isConnected: account.isConnected,
-        isPrimary: false, // Default value since column doesn't exist
-        hasErrors: false, // Default value since column doesn't exist  
-        metadata: account.metadata, // Include full metadata for account details
+      // Transform to frontend format matching sidebar expectations
+      const formattedAccounts = sharedProfiles.map(profile => ({
+        id: profile.id,
+        platform: profile.platform,
+        accountName: profile.profileName,
+        accountId: profile.profileId,
+        followers: profile.followerCount || 0,
+        isConnected: profile.canPost,
+        isPrimary: false,
+        hasErrors: false,
+        metadata: profile.metadata,
       }));
       
       res.json({ accounts: formattedAccounts });
