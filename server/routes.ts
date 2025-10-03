@@ -1927,16 +1927,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Call n8n webhook asynchronously (fire-and-forget)
       const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST;
-      const callbackUrl = `${req.protocol}://${req.get('host')}/api/ai/webhook-callback`;
       
       if (n8nWebhookUrl) {
         // Fire-and-forget: Call webhook async without waiting
+        // n8n will write directly to Supabase contentRequests table
         callN8nWebhookAsync(n8nWebhookUrl, {
           requestId: contentRequest.id,
           tenantId,
           userId,
           criteria: contentRequest.criteriaJson,
-          callbackUrl, // Tell n8n where to send results
         }, contentRequest.id).catch(err => {
           console.error('Async webhook call failed:', err);
         });
@@ -2011,17 +2010,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Call n8n webhook asynchronously (fire-and-forget)
       const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS;
-      const callbackUrl = `${req.protocol}://${req.get('host')}/api/ai/webhook-callback`;
       
       if (n8nWebhookUrl) {
         // Fire-and-forget: Call webhook async without waiting
+        // n8n will write directly to Supabase contentRequests table
         callN8nWebhookAsync(n8nWebhookUrl, {
           requestId: contentRequest.id,
           tenantId,
           userId,
           postsCount,
           criteria: contentRequest.criteriaJson,
-          callbackUrl, // Tell n8n where to send results
         }, contentRequest.id).catch(err => {
           console.error('Async webhook call failed:', err);
         });
@@ -2099,94 +2097,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Webhook callback from n8n with generation results
-  app.post("/api/ai/webhook-callback", express.json(), async (req, res) => {
-    try {
-      // Verify webhook secret for security
-      const webhookSecret = process.env.N8N_WEBHOOK_SECRET;
-      const providedSecret = req.headers['x-webhook-secret'] || req.headers['authorization']?.replace('Bearer ', '');
-      
-      if (!webhookSecret) {
-        console.error('N8N_WEBHOOK_SECRET not configured - webhook callback is insecure!');
-        return res.status(500).json({ error: "Webhook authentication not configured" });
-      }
-      
-      if (providedSecret !== webhookSecret) {
-        console.warn('Webhook callback received with invalid secret');
-        return res.status(401).json({ error: "Unauthorized - invalid webhook secret" });
-      }
-
-      const { requestId, status, content, posts, error } = req.body;
-
-      if (!requestId) {
-        return res.status(400).json({ error: "Missing requestId in callback" });
-      }
-
-      // Validate request exists
-      const [existingRequest] = await db
-        .select()
-        .from(contentRequests)
-        .where(eq(contentRequests.id, requestId))
-        .limit(1);
-
-      if (!existingRequest) {
-        return res.status(404).json({ error: "Content request not found" });
-      }
-
-      // Handle successful completion
-      if (status === "completed" || status === "generated") {
-        const updateData: any = {
-          status: "completed",
-          completedAt: new Date(),
-          generatedAt: new Date(),
-          contentData: content || posts,
-          progressDetail: "AI content generation completed successfully",
-        };
-
-        await storage.updateContentRequest(requestId, updateData);
-
-        return res.json({ 
-          success: true, 
-          message: "Content request updated successfully" 
-        });
-      }
-
-      // Handle failure
-      if (status === "failed" || error) {
-        await storage.updateContentRequest(requestId, {
-          status: "failed",
-          completedAt: new Date(),
-          errorMessage: typeof error === "string" ? error : error?.message || "AI generation failed",
-          errorDetails: typeof error === "object" ? error : { error: String(error) },
-          progressDetail: "AI content generation failed",
-        });
-
-        return res.json({ 
-          success: true, 
-          message: "Content request marked as failed" 
-        });
-      }
-
-      // Handle in-progress updates
-      if (status === "processing") {
-        await storage.updateContentRequest(requestId, {
-          status: "processing",
-          progressDetail: content?.message || "AI is generating content...",
-        });
-
-        return res.json({ 
-          success: true, 
-          message: "Content request status updated" 
-        });
-      }
-
-      // Unknown status
-      res.status(400).json({ error: "Invalid status in callback" });
-    } catch (error) {
-      console.error("Error handling n8n callback:", error);
-      res.status(500).json({ error: "Failed to process callback" });
-    }
-  });
 
   // ============================================================================
   // PERMISSION SYSTEM API ENDPOINTS (SUPABASE)
