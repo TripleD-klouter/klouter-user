@@ -311,17 +311,34 @@ export const contentRequests = pgTable("content_requests", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
-// Post Approvals table - Post approval workflow
+// Post Approvals table - Staging table for posts awaiting approval
 export const postApprovals = pgTable("post_approvals", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  postId: varchar("post_id").notNull().references(() => posts.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }), // Who requested the post
+  
+  // Post content (staging)
+  content: text("content").notNull(),
+  mediaUrls: text("media_urls").array(), // URLs from object storage
+  
+  // Targeting
+  profileId: uuid("profile_id").references(() => socialProfiles.id, { onDelete: "cascade" }),
+  platform: text("platform"), // linkedin, twitter, instagram, facebook
+  
+  // Scheduling
+  scheduledFor: timestamp("scheduled_for"),
+  
+  // Approval tracking
+  approvalStatus: text("approval_status").notNull().default("pending_approval"), // pending_approval, approved, rejected
   contentRequestId: uuid("content_request_id").references(() => contentRequests.id, { onDelete: "set null" }),
+  
+  // Approval actions
   approverId: text("approver_id").references(() => users.id, { onDelete: "set null" }),
-  status: text("status").default("pending_approval"), // pending_approval, approved, rejected, bypassed
   approvedAt: timestamp("approved_at"),
-  bypassedBy: text("bypassed_by").references(() => users.id, { onDelete: "set null" }),
-  bypassReason: text("bypass_reason"),
-  approvalNotes: text("approval_notes"),
+  rejectionReason: text("rejection_reason"),
+  
+  // Metadata
+  batchId: varchar("batch_id"), // Groups posts created together
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
