@@ -220,7 +220,6 @@ export function registerConnectorRoutes(app: Express) {
               canPost: true,
               canViewAnalytics: true,
               sharedBy: userId,
-              sharedAt: new Date(),
               isActive: true,
             });
 
