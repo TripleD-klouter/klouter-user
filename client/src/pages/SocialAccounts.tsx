@@ -160,7 +160,7 @@ export default function SocialAccounts() {
     mutationFn: async () => {
       // Make authenticated API call to get auth URL
       const token = await window.Clerk?.session?.getToken();
-      const authEndpoint = platform === 'linkedin' ? '/api/auth/linkedin' : config.authUrl;
+      const authEndpoint = config.authUrl;
       
       if (!authEndpoint) {
         throw new Error('Auth endpoint not configured');
