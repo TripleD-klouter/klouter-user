@@ -2599,7 +2599,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 tokenScopes: [], // Legacy data doesn't have scopes
                 isActive: account.accessToken ? account.isConnected : false, // Mark inactive if no token
                 metadata: {
-                  ...account.metadata,
+                  ...(account.metadata || {}),
                   migrated: true,
                   hadToken: !!account.accessToken,
                 },
