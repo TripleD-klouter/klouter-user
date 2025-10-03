@@ -110,8 +110,21 @@ export function PostComposer() {
           title: "Post Generated!",
           description: "AI has created your post. Review and edit as needed.",
         });
+        setShowAIDialog(false);
+      } else if (data.status === "pending" && data.requestId) {
+        toast({
+          title: "Generation Started",
+          description: "AI is generating your post. This may take a moment...",
+        });
+        pollRequestStatus(data.requestId, "single");
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Unexpected Response",
+          description: data.message || "The AI generation request returned an unexpected status.",
+        });
+        setShowAIDialog(false);
       }
-      setShowAIDialog(false);
     },
     onError: (error: any) => {
       toast({
@@ -119,6 +132,7 @@ export function PostComposer() {
         title: "Generation Failed",
         description: error.message || "Failed to generate post with AI",
       });
+      setShowAIDialog(false);
     },
   });
 
@@ -141,9 +155,22 @@ export function PostComposer() {
           title: "Posts Generated!",
           description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
         });
+        queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+        setShowAIDialog(false);
+      } else if (data.status === "pending" && data.requestId) {
+        toast({
+          title: "Generation Started",
+          description: "AI is generating your posts. This may take a moment...",
+        });
+        pollRequestStatus(data.requestId, "batch");
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Unexpected Response",
+          description: data.message || "The AI generation request returned an unexpected status.",
+        });
+        setShowAIDialog(false);
       }
-      setShowAIDialog(false);
-      queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
     },
     onError: (error: any) => {
       toast({
@@ -151,8 +178,66 @@ export function PostComposer() {
         title: "Generation Failed",
         description: error.message || "Failed to generate posts with AI",
       });
+      setShowAIDialog(false);
     },
   });
+
+  // Poll request status for async generation
+  const pollRequestStatus = async (requestId: string, type: "single" | "batch") => {
+    const maxAttempts = 30; // 30 attempts with 2s interval = 1 minute max
+    let attempts = 0;
+
+    const poll = async () => {
+      try {
+        const response = await apiRequest('GET', `/api/ai/requests/${requestId}`);
+        const request = await response.json();
+
+        if (request.status === "generated" && request.contentData) {
+          if (type === "single") {
+            setPostText(request.contentData.text || request.contentData.content || "");
+            toast({
+              title: "Post Generated!",
+              description: "AI has created your post. Review and edit as needed.",
+            });
+          } else {
+            const count = Array.isArray(request.contentData) ? request.contentData.length : (request.contentData.count || 0);
+            toast({
+              title: "Posts Generated!",
+              description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
+            });
+            queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+          }
+          setShowAIDialog(false);
+        } else if (request.status === "rejected") {
+          toast({
+            variant: "destructive",
+            title: "Generation Failed",
+            description: "The AI generation request was rejected. Please try again.",
+          });
+          setShowAIDialog(false);
+        } else if (request.status === "pending" && attempts < maxAttempts) {
+          attempts++;
+          setTimeout(poll, 2000); // Poll every 2 seconds
+        } else if (attempts >= maxAttempts) {
+          toast({
+            variant: "destructive",
+            title: "Generation Timeout",
+            description: "AI generation is taking longer than expected. Please check back later.",
+          });
+          setShowAIDialog(false);
+        }
+      } catch (error) {
+        toast({
+          variant: "destructive",
+          title: "Polling Error",
+          description: "Failed to check generation status. Please try again.",
+        });
+        setShowAIDialog(false);
+      }
+    };
+
+    poll();
+  };
 
   const handleAIGenerate = (preferences: AIPreferences) => {
     if (preferences.type === "single") {
