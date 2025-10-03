@@ -100,8 +100,13 @@ export async function postToLinkedIn(accessToken: string, content: {
   personId: string;
   mediaUrls?: string[];
 }): Promise<{ id: string; url: string }> {
+  // Handle URN - if already a full URN, use it; otherwise prepend prefix
+  const authorUrn = content.personId.startsWith('urn:li:') 
+    ? content.personId 
+    : `urn:li:person:${content.personId}`;
+    
   const postData: any = {
-    author: `urn:li:person:${content.personId}`,
+    author: authorUrn,
     commentary: content.text,
     visibility: 'PUBLIC',
     distribution: {

@@ -266,9 +266,8 @@ export function PostComposer() {
       
       // Handle response
       if (result.success) {
-        const { results } = result;
-        const successful = results?.successCount || 0;
-        const failed = results?.totalCount ? results.totalCount - successful : 0;
+        const successful = result.results?.filter((r: any) => r.status === 'success').length || 0;
+        const failed = result.results?.length ? result.results.length - successful : 0;
         
         if (successful > 0) {
           toast({
@@ -280,12 +279,21 @@ export function PostComposer() {
         }
         
         if (failed > 0 && successful === 0) {
+          const errorMsg = result.results?.[0]?.error || "Failed to post to any profiles";
           toast({
             variant: "destructive",
             title: "All Posts Failed",
-            description: "Failed to post to any profiles. Please check your connections and try again."
+            description: errorMsg
           });
         }
+      } else {
+        // When success is false, show detailed error from results
+        const errorMsg = result.results?.[0]?.error || result.error || "Failed to publish post";
+        toast({
+          variant: "destructive",
+          title: "Posting Failed",
+          description: errorMsg
+        });
       }
     } catch (error: any) {
       toast({
