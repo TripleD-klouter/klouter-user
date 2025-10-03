@@ -1161,44 +1161,113 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.post("/api/posts", authenticateClerk, async (req, res) => {
+    const { content, profileIds, scheduledFor, mediaUrls, clientRequestId } = req.body;
+    
+    if (!content || !profileIds || !Array.isArray(profileIds) || profileIds.length === 0) {
+      return res.status(400).json({ error: "Content and profileIds array are required" });
+    }
+    
+    if (!clientRequestId) {
+      return res.status(400).json({ error: "clientRequestId is required for idempotency" });
+    }
+    
     try {
-      const postData = insertPostSchema.parse(req.body);
-      const userId = req.user?.id; // Use authenticated user's ID
-
+      const userId = req.user?.id;
       if (!userId) {
         return res.status(401).json({ error: "Authentication required" });
       }
 
-      // Check tier limits for posts - get tenant tier
+      // Check tier limits and get tenant
       const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
       if (!user.length || !user[0].currentTenantId) {
         return res.status(404).json({ error: "User must be associated with a tenant" });
       }
       
-      const tenant = await db.select().from(tenants).where(eq(tenants.id, user[0].currentTenantId)).limit(1);
+      const tenantId = user[0].currentTenantId;
+      
+      // Check for existing posts with same clientRequestId (idempotency)
+      const existingBatch = await db
+        .select()
+        .from(posts)
+        .where(
+          and(
+            eq(posts.tenantId, tenantId),
+            eq(posts.clientRequestId, clientRequestId)
+          )
+        );
+      
+      if (existingBatch.length > 0) {
+        // Return existing posts - request already processed
+        return res.json({
+          success: true,
+          batchId: existingBatch[0].batchId,
+          posts: existingBatch,
+          idempotent: true,
+        });
+      }
+      
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
       if (!tenant.length) {
         return res.status(404).json({ error: "Tenant not found" });
       }
 
-      const existingPosts = await db.select().from(posts).where(eq(posts.tenantId, user[0].currentTenantId));
+      const allTenantPosts = await db.select().from(posts).where(eq(posts.tenantId, tenantId));
       const tierLimits = TIER_LIMITS[tenant[0].tier as BillingTier];
 
-      if (tierLimits.maxPosts !== -1 && existingPosts.length >= tierLimits.maxPosts) {
+      // Calculate new post count (existing + number of profiles we're posting to)
+      const newPostCount = allTenantPosts.length + profileIds.length;
+      if (tierLimits.maxPosts !== -1 && newPostCount > tierLimits.maxPosts) {
         return res.status(400).json({ 
           error: `Post limit reached. Upgrade your plan to create more posts.` 
         });
       }
 
-      // Set status to 'scheduled' if scheduledFor is provided, otherwise 'draft'
-      const postWithStatus = {
-        ...postData,
-        status: postData.scheduledFor ? 'scheduled' : 'draft',
-        tenantId: user[0].currentTenantId,
-        userId
-      };
+      // Resolve profiles to connectors
+      const { resolved, errors } = await resolveProfilesToConnectors(profileIds, tenantId);
       
-      const post = await storage.createPost(postWithStatus);
-      res.json({ post });
+      if (resolved.length === 0) {
+        return res.status(400).json({ 
+          error: "No valid profiles to post to",
+          profileErrors: errors
+        });
+      }
+
+      // Generate batch ID for grouping these posts
+      const batchId = crypto.randomUUID();
+      
+      // Determine status: 'scheduled' if scheduledFor is provided, otherwise 'draft'
+      const status = scheduledFor ? 'scheduled' : 'draft';
+      
+      // Use transaction to create posts
+      const result = await db.transaction(async (tx) => {
+        const createdPosts: any[] = [];
+        
+        for (const profile of resolved) {
+          const [newPost] = await tx.insert(posts).values({
+            tenantId,
+            userId,
+            content,
+            mediaUrls: mediaUrls || [],
+            profileId: profile.profileId,
+            platform: profile.platform,
+            batchId: batchId,
+            status: status,
+            scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
+            clientRequestId: clientRequestId,
+          }).returning();
+          
+          createdPosts.push(newPost);
+        }
+        
+        return { createdPosts };
+      });
+      
+      res.json({ 
+        success: true,
+        batchId,
+        posts: result.createdPosts,
+        profileErrors: errors.length > 0 ? errors : undefined,
+      });
     } catch (error) {
       console.error("Post creation error:", error);
       res.status(400).json({ error: "Failed to create post" });
