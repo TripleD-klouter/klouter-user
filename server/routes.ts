@@ -997,7 +997,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // NEW: Profile-based posting endpoint
+  // NEW: Profile-based posting endpoint (one post per profile)
   app.post("/api/posts/publish", authenticateClerk, async (req, res) => {
     const { content, profileIds, mediaUrls } = req.body;
     
@@ -1025,10 +1025,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      // Group by platform
-      const platformGroups = groupByPlatform(resolved);
-      
       // Check if all profiles are for the same platform (current limitation)
+      const platformGroups = groupByPlatform(resolved);
       if (platformGroups.size > 1) {
         return res.status(400).json({ 
           error: "All profiles must be for the same platform in a single post",
@@ -1036,90 +1034,91 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      const results: any[] = [];
-      let overallStatus: 'published' | 'failed' | 'partial' = 'published';
+      // Generate batch ID for grouping these posts
+      const batchId = crypto.randomUUID();
       
-      // Post to each platform
-      for (const [platform, profiles] of Array.from(platformGroups.entries())) {
-        if (platform === 'linkedin') {
-          for (const profile of profiles) {
-            try {
-              // LinkedIn person or organization URN
+      // Use transaction to ensure all-or-nothing on DB writes
+      const result = await db.transaction(async (tx) => {
+        const results: any[] = [];
+        const createdPosts: any[] = [];
+        let successCount = 0;
+        
+        // Post to each profile individually
+        for (const profile of resolved) {
+          const platform = profile.platform;
+          let postStatus: 'published' | 'failed' = 'failed';
+          let postResult: any = null;
+          let postError: string | null = null;
+          
+          try {
+            if (platform === 'linkedin') {
               const linkedInResult = await postToLinkedIn(profile.accessToken, {
                 text: content,
                 personId: profile.profileIdentifier,
                 mediaUrls: mediaUrls || [],
               });
               
-              results.push({
-                profileId: profile.profileId,
-                platform,
-                status: 'success',
+              postStatus = 'published';
+              postResult = {
                 postId: linkedInResult.id,
                 postUrl: linkedInResult.url,
-              });
-            } catch (error) {
-              overallStatus = overallStatus === 'published' ? 'partial' : 'failed';
-              results.push({
-                profileId: profile.profileId,
-                platform,
-                status: 'failed',
-                error: error instanceof Error ? error.message : 'Unknown error',
-              });
+              };
+              successCount++;
+            } else {
+              // Platform not yet supported
+              postError = `Platform ${platform} not yet supported`;
             }
+          } catch (error) {
+            postError = error instanceof Error ? error.message : 'Unknown error';
           }
-        } else {
-          // Platform not yet supported
-          for (const profile of profiles) {
-            results.push({
-              profileId: profile.profileId,
-              platform,
-              status: 'failed',
-              error: `Platform ${platform} not yet supported`,
-            });
-          }
-          overallStatus = 'failed';
+          
+          // Create individual post record within transaction
+          const [newPost] = await tx.insert(posts).values({
+            tenantId,
+            userId,
+            content,
+            mediaUrls: mediaUrls || [],
+            profileId: profile.profileId,
+            platform: platform,
+            batchId: batchId,
+            status: postStatus,
+            publishedAt: postStatus === 'published' ? new Date() : null,
+            postResults: postResult ? { 
+              postId: postResult.postId,
+              postUrl: postResult.postUrl,
+              publishedAt: new Date().toISOString(),
+            } : null,
+            lastError: postError,
+          }).returning();
+          
+          createdPosts.push(newPost);
+          results.push({
+            profileId: profile.profileId,
+            platform,
+            status: postStatus === 'published' ? 'success' : 'failed',
+            postId: postResult?.postId,
+            postUrl: postResult?.postUrl,
+            error: postError,
+          });
         }
-      }
+        
+        return { results, createdPosts, successCount };
+      });
       
-      // Determine final status
-      const successCount = results.filter(r => r.status === 'success').length;
-      let dbStatus: 'published' | 'failed' = 'failed';
-      
-      if (successCount === 0) {
-        overallStatus = 'failed';
-        dbStatus = 'failed';
-      } else if (successCount < results.length) {
-        overallStatus = 'partial';
-        dbStatus = 'published'; // Store as published but track partial in postResults
-      } else {
+      // Determine overall status
+      let overallStatus: 'published' | 'failed' | 'partial' = 'failed';
+      if (result.successCount === resolved.length) {
         overallStatus = 'published';
-        dbStatus = 'published';
+      } else if (result.successCount > 0) {
+        overallStatus = 'partial';
       }
-      
-      // Save post to database
-      const newPost = await db.insert(posts).values({
-        tenantId,
-        userId,
-        content,
-        mediaUrls: mediaUrls || [],
-        platforms: [Array.from(platformGroups.keys())[0]],
-        profileIds: resolved.map(p => p.profileId),
-        status: dbStatus,
-        publishedAt: successCount > 0 ? new Date() : null,
-        postResults: {
-          profiles: results,
-          successCount,
-          totalCount: results.length,
-          isPartial: overallStatus === 'partial',
-        },
-      }).returning();
       
       res.json({
-        success: successCount > 0,
+        success: result.successCount > 0,
         status: overallStatus,
-        post: newPost[0],
-        results,
+        batchId,
+        posts: result.createdPosts,
+        results: result.results,
         profileErrors: errors.length > 0 ? errors : undefined,
       });
     } catch (error) {
