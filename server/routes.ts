@@ -1080,6 +1080,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             mediaUrls: mediaUrls || [],
             profileId: profile.profileId,
             platform: platform,
+            platforms: [platform], // Legacy field - keep populated
+            profileIds: [profile.profileId], // Legacy field - keep populated
             batchId: batchId,
             status: postStatus,
             publishedAt: postStatus === 'published' ? new Date() : null,
@@ -1250,6 +1252,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             mediaUrls: mediaUrls || [],
             profileId: profile.profileId,
             platform: profile.platform,
+            platforms: [profile.platform], // Legacy field - keep populated
+            profileIds: [profile.profileId], // Legacy field - keep populated
             batchId: batchId,
             status: status,
             scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
