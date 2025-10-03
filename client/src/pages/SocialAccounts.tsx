@@ -64,39 +64,7 @@ export default function SocialAccounts() {
   const platform = params.platform as keyof typeof platformConfig;
   const { toast } = useToast();
   
-  // Handle OAuth success redirect and invalidate cache
-  useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('linkedin_connected') === 'true') {
-      // Remove the parameter from URL
-      window.history.replaceState({}, document.title, window.location.pathname);
-      
-      // Invalidate both query variants to refresh cached data
-      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts', platform] });
-      queryClient.invalidateQueries({ queryKey: ['/api/dashboard/stats'] });
-      
-      // Show success toast
-      toast({
-        title: "LinkedIn Connected!",
-        description: "Your LinkedIn account has been successfully connected.",
-      });
-    }
-  }, [platform, toast]);
-  
-  if (!platform || !platformConfig[platform]) {
-    return (
-      <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold">Platform Not Found</h2>
-          <p className="text-muted-foreground">The requested social platform was not found.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const config = platformConfig[platform];
-  const IconComponent = config.icon;
+  const config = platform && platformConfig[platform] ? platformConfig[platform] : null;
 
   // Fetch accounts for this platform using platform-specific endpoint
   const { data: accountsData, isLoading } = useQuery<{accounts: any[]}>({
@@ -114,7 +82,7 @@ export default function SocialAccounts() {
       }
       return response.json();
     },
-    enabled: config.available
+    enabled: !!config?.available
   });
 
   const accounts = accountsData?.accounts || [];
@@ -158,6 +126,10 @@ export default function SocialAccounts() {
   // Mutation to get auth URL and redirect
   const connectAccountMutation = useMutation({
     mutationFn: async () => {
+      if (!config) {
+        throw new Error('Platform not found');
+      }
+      
       // Make authenticated API call to get auth URL
       const token = await window.Clerk?.session?.getToken();
       const authEndpoint = config.authUrl;
@@ -182,6 +154,7 @@ export default function SocialAccounts() {
       return data.authUrl;
     },
     onSuccess: (authUrl: string) => {
+      if (!config) return;
       toast({
         title: "Redirecting to " + config.name,
         description: `You'll be redirected to ${config.name} to authorize your account.`,
@@ -190,6 +163,7 @@ export default function SocialAccounts() {
       window.location.href = authUrl;
     },
     onError: () => {
+      if (!config) return;
       toast({
         title: "Connection Failed",
         description: `Failed to initiate ${config.name} connection. Please try again.`,
@@ -197,9 +171,42 @@ export default function SocialAccounts() {
       });
     }
   });
+  
+  // Handle OAuth success redirect and invalidate cache
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('linkedin_connected') === 'true') {
+      // Remove the parameter from URL
+      window.history.replaceState({}, document.title, window.location.pathname);
+      
+      // Invalidate both query variants to refresh cached data
+      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/social/accounts', platform] });
+      queryClient.invalidateQueries({ queryKey: ['/api/dashboard/stats'] });
+      
+      // Show success toast
+      toast({
+        title: "LinkedIn Connected!",
+        description: "Your LinkedIn account has been successfully connected.",
+      });
+    }
+  }, [platform, toast]);
+  
+  if (!platform || !config) {
+    return (
+      <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
+        <div className="text-center">
+          <h2 className="text-2xl font-bold">Platform Not Found</h2>
+          <p className="text-muted-foreground">The requested social platform was not found.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const IconComponent = config.icon;
 
   const handleConnectAccount = () => {
-    if (config.authUrl || platform === 'linkedin') {
+    if (config.authUrl) {
       connectAccountMutation.mutate();
     }
   };
