@@ -178,3 +178,64 @@ Refactored from array-based multi-profile posts to one-post-per-profile design w
 - Better retry logic: Retry single failed posts without affecting batch
 - Clear data model: One row = one post to one profile
 - Transaction safety: All-or-nothing batch creation prevents partial states
+
+### n8n Webhook Feedback System (October 2025)
+
+Implemented async AI content generation with status tracking and user feedback mechanisms.
+
+**Database Schema:**
+- `contentRequests` table enhanced with status lifecycle fields:
+  - `status`: Enum (pending → processing → completed/failed)
+  - `startedAt`, `completedAt`: Timestamp tracking
+  - `errorMessage`, `errorDetails`: Error handling
+  - `progressDetail`: User-facing progress messages
+  - `batchId`, `generatedPostIds`: Link generated content to posts
+
+**Backend Architecture:**
+- **Async Webhook Pattern**: AI endpoints return immediately with status "pending"
+  - `POST /api/ai/generate-post` - Single post generation (fire-and-forget)
+  - `POST /api/ai/generate-posts` - Batch post generation (fire-and-forget)
+  - Endpoints call n8n webhook async, don't wait for response
+  - Include callbackUrl in payload for n8n to report back
+- **Webhook Callback**: `POST /api/ai/webhook-callback`
+  - **Security**: Requires `N8N_WEBHOOK_SECRET` env var for authentication
+  - n8n must send secret in `X-Webhook-Secret` header or `Authorization: Bearer <secret>`
+  - Updates contentRequest with status, content, or errors
+  - Handles completed/failed/processing status updates
+- **Status Endpoints**:
+  - `GET /api/ai/requests` - List all tenant requests
+  - `GET /api/ai/requests/:id` - Get specific request status
+
+**Frontend Implementation:**
+- **Polling System**: PostComposer polls request status every 3s for up to 3 minutes
+  - Handles pending → processing → completed/failed transitions
+  - Shows progress updates via toast notifications
+  - Populates generated content into composer on completion
+  - Displays error messages from backend on failure
+- **User Feedback**: Toast notifications at each status change
+  - "Generation Started" on submission
+  - "Progress Update" when progressDetail changes
+  - "Post Generated!" on completion
+  - "Generation Failed" with error message on failure
+
+**Security:**
+- Webhook callback protected by shared secret verification
+- **Required**: Set `N8N_WEBHOOK_SECRET` environment variable
+- **n8n Configuration**: Send secret in request headers:
+  - `X-Webhook-Secret: <your-secret>` OR
+  - `Authorization: Bearer <your-secret>`
+- Rejects unauthenticated webhook calls with 401
+
+**Environment Variables:**
+- `N8N_WEBHOOK_GENERATE_SINGLE_POST`: URL for single post generation
+- `N8N_WEBHOOK_GENERATE_BATCH_POSTS`: URL for batch generation
+- `N8N_WEBHOOK_SECRET`: Shared secret for callback authentication (REQUIRED)
+
+**n8n Workflow Requirements:**
+1. Receive webhook from SocialConnect with requestId and criteria
+2. Generate content using AI
+3. Send callback to provided callbackUrl with:
+   - Headers: `X-Webhook-Secret: <configured-secret>`
+   - Body: `{ requestId, status: "completed", content: {...} }` on success
+   - Body: `{ requestId, status: "failed", error: "message" }` on failure
+4. Optional: Send processing updates with `status: "processing"` and progress message

@@ -184,17 +184,29 @@ export function PostComposer() {
 
   // Poll request status for async generation
   const pollRequestStatus = async (requestId: string, type: "single" | "batch") => {
-    const maxAttempts = 30; // 30 attempts with 2s interval = 1 minute max
+    const maxAttempts = 60; // 60 attempts with 3s interval = 3 minutes max
     let attempts = 0;
+    let lastProgressMessage = "";
 
     const poll = async () => {
       try {
         const response = await apiRequest('GET', `/api/ai/requests/${requestId}`);
         const request = await response.json();
 
-        if (request.status === "generated" && request.contentData) {
+        // Show progress updates if message changed
+        if (request.progressDetail && request.progressDetail !== lastProgressMessage) {
+          lastProgressMessage = request.progressDetail;
+          toast({
+            title: "Progress Update",
+            description: request.progressDetail,
+          });
+        }
+
+        // Handle completion
+        if (request.status === "completed" && request.contentData) {
           if (type === "single") {
-            setPostText(request.contentData.text || request.contentData.content || "");
+            const content = request.contentData.text || request.contentData.content || "";
+            setPostText(content);
             toast({
               title: "Post Generated!",
               description: "AI has created your post. Review and edit as needed.",
@@ -208,25 +220,35 @@ export function PostComposer() {
             queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
           }
           setShowAIDialog(false);
-        } else if (request.status === "rejected") {
+          return;
+        }
+        
+        // Handle failure
+        if (request.status === "failed") {
+          const errorMessage = request.errorMessage || "The AI generation request failed. Please try again.";
           toast({
             variant: "destructive",
             title: "Generation Failed",
-            description: "The AI generation request was rejected. Please try again.",
+            description: errorMessage,
           });
           setShowAIDialog(false);
-        } else if (request.status === "pending" && attempts < maxAttempts) {
+          return;
+        }
+        
+        // Continue polling if still processing
+        if ((request.status === "pending" || request.status === "processing") && attempts < maxAttempts) {
           attempts++;
-          setTimeout(poll, 2000); // Poll every 2 seconds
+          setTimeout(poll, 3000); // Poll every 3 seconds
         } else if (attempts >= maxAttempts) {
           toast({
             variant: "destructive",
             title: "Generation Timeout",
-            description: "AI generation is taking longer than expected. Please check back later.",
+            description: "AI generation is taking longer than expected. Please check the Generation Activity panel later.",
           });
           setShowAIDialog(false);
         }
       } catch (error) {
+        console.error('Error polling request status:', error);
         toast({
           variant: "destructive",
           title: "Polling Error",

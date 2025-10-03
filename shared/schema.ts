@@ -11,7 +11,7 @@ export const billingTierEnum = z.enum(["basic", "premium", "enterprise"]);
 // Permission system enums
 export const featureCategoryEnum = z.enum(["posting", "analytics", "accounts", "team", "admin", "content", "compliance", "agency"]);
 export const auditEventTypeEnum = z.enum(["login", "permission_change", "data_access", "post_create", "user_invite", "role_change", "token_refreshed", "token_refresh_failed", "connector_added", "profile_shared", "profile_unshared"]);
-export const contentRequestStatusEnum = z.enum(["pending", "generated", "approved", "rejected"]);
+export const contentRequestStatusEnum = z.enum(["pending", "processing", "completed", "failed", "approved", "rejected"]);
 export const approvalStatusEnum = z.enum(["pending", "approved", "rejected", "bypassed"]);
 export const consentTypeEnum = z.enum(["data_processing", "marketing", "analytics", "cookies"]);
 export const quotaTypeEnum = z.enum(["posts_per_month", "social_accounts", "team_members", "api_calls"]);
@@ -293,10 +293,17 @@ export const contentRequests = pgTable("content_requests", {
   postsCount: integer("posts_count").default(1), // Number of posts to generate (for batch requests)
   criteriaJson: jsonb("criteria_json").notNull(),
   externalServiceId: text("external_service_id"),
-  status: text("status").default("pending"), // pending, generated, approved, rejected
+  status: text("status").default("pending"), // pending, processing, completed, failed, approved, rejected
   requestedAt: timestamp("requested_at").default(sql`now()`),
-  generatedAt: timestamp("generated_at"),
+  startedAt: timestamp("started_at"), // When n8n started processing
+  completedAt: timestamp("completed_at"), // When completed or failed
+  generatedAt: timestamp("generated_at"), // Legacy field - kept for backward compatibility
   contentData: jsonb("content_data"), // Store the generated content
+  errorMessage: text("error_message"), // Human-readable error message
+  errorDetails: jsonb("error_details"), // Detailed error payload from n8n
+  batchId: uuid("batch_id"), // Link to generated posts batch
+  generatedPostIds: uuid("generated_post_ids").array(), // Array of generated post IDs
+  progressDetail: text("progress_detail"), // Optional progress message for UI
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });

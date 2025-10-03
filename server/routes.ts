@@ -29,6 +29,7 @@ import {
   tenantUsers,
   socialAccounts,
   posts,
+  contentRequests,
   subscriptions,
   roles,
   teamInvitations,
@@ -1830,25 +1831,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // AI CONTENT GENERATION API ENDPOINTS (n8n Integration)
   // ============================================================================
 
-  // Helper function to call n8n webhook
-  async function callN8nWebhook(webhookUrl: string, payload: any): Promise<any> {
+  // Helper function to call n8n webhook (fire-and-forget async)
+  async function callN8nWebhookAsync(webhookUrl: string, payload: any, requestId: string): Promise<void> {
     try {
+      // Update status to processing before calling webhook
+      await storage.updateContentRequest(requestId, {
+        status: "processing",
+        startedAt: new Date(),
+        progressDetail: "Sending request to AI generation service...",
+      });
+
       const response = await fetch(webhookUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(30000), // 30 second timeout
       });
 
       if (!response.ok) {
-        throw new Error(`n8n webhook failed: ${response.statusText}`);
+        const errorText = await response.text();
+        throw new Error(`n8n webhook failed: ${response.statusText} - ${errorText}`);
       }
 
-      return await response.json();
-    } catch (error) {
+      // Log successful webhook call
+      console.log(`n8n webhook called successfully for request ${requestId}`);
+    } catch (error: any) {
       console.error('Error calling n8n webhook:', error);
-      throw error;
+      
+      // Update request as failed
+      await storage.updateContentRequest(requestId, {
+        status: "failed",
+        completedAt: new Date(),
+        errorMessage: error.message || "Failed to call AI generation service",
+        errorDetails: {
+          error: error.message,
+          timestamp: new Date().toISOString(),
+        },
+      });
     }
   }
 
@@ -1904,44 +1925,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         status: "pending",
       });
 
-      // Call n8n webhook if configured
+      // Call n8n webhook asynchronously (fire-and-forget)
       const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST;
+      const callbackUrl = `${req.protocol}://${req.get('host')}/api/ai/webhook-callback`;
+      
       if (n8nWebhookUrl) {
-        try {
-          const n8nResponse = await callN8nWebhook(n8nWebhookUrl, {
-            requestId: contentRequest.id,
-            tenantId,
-            userId,
-            criteria: contentRequest.criteriaJson,
-          });
-
-          // Update content request with generated content
-          await storage.updateContentRequest(contentRequest.id, {
-            status: "generated",
-            generatedAt: new Date(),
-            contentData: n8nResponse,
-          });
-
-          res.json({
-            requestId: contentRequest.id,
-            status: "generated",
-            content: n8nResponse,
-          });
-        } catch (n8nError) {
-          // Update request as failed
-          await storage.updateContentRequest(contentRequest.id, {
-            status: "rejected",
-          });
-          throw n8nError;
-        }
-      } else {
-        // No webhook configured - return request ID for polling
-        res.json({
+        // Fire-and-forget: Call webhook async without waiting
+        callN8nWebhookAsync(n8nWebhookUrl, {
           requestId: contentRequest.id,
-          status: "pending",
-          message: "Request created. Configure N8N_WEBHOOK_GENERATE_SINGLE_POST to enable AI generation.",
+          tenantId,
+          userId,
+          criteria: contentRequest.criteriaJson,
+          callbackUrl, // Tell n8n where to send results
+        }, contentRequest.id).catch(err => {
+          console.error('Async webhook call failed:', err);
         });
       }
+
+      // Return immediately with pending status
+      res.json({
+        requestId: contentRequest.id,
+        status: "pending",
+        message: n8nWebhookUrl 
+          ? "AI generation request submitted. Poll /api/content/requests/:id for status."
+          : "Request created. Configure N8N_WEBHOOK_GENERATE_SINGLE_POST to enable AI generation.",
+      });
     } catch (error) {
       console.error("Error generating AI post:", error);
       res.status(500).json({ error: "Failed to generate AI post" });
@@ -2001,52 +2009,65 @@ export async function registerRoutes(app: Express): Promise<Server> {
         status: "pending",
       });
 
-      // Call n8n webhook if configured
+      // Call n8n webhook asynchronously (fire-and-forget)
       const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS;
+      const callbackUrl = `${req.protocol}://${req.get('host')}/api/ai/webhook-callback`;
+      
       if (n8nWebhookUrl) {
-        try {
-          const n8nResponse = await callN8nWebhook(n8nWebhookUrl, {
-            requestId: contentRequest.id,
-            tenantId,
-            userId,
-            postsCount,
-            criteria: contentRequest.criteriaJson,
-          });
-
-          // Update content request with generated content
-          await storage.updateContentRequest(contentRequest.id, {
-            status: "generated",
-            generatedAt: new Date(),
-            contentData: n8nResponse,
-          });
-
-          res.json({
-            requestId: contentRequest.id,
-            status: "generated",
-            posts: n8nResponse,
-          });
-        } catch (n8nError) {
-          // Update request as failed
-          await storage.updateContentRequest(contentRequest.id, {
-            status: "rejected",
-          });
-          throw n8nError;
-        }
-      } else {
-        // No webhook configured - return request ID for polling
-        res.json({
+        // Fire-and-forget: Call webhook async without waiting
+        callN8nWebhookAsync(n8nWebhookUrl, {
           requestId: contentRequest.id,
-          status: "pending",
-          message: "Request created. Configure N8N_WEBHOOK_GENERATE_BATCH_POSTS to enable AI generation.",
+          tenantId,
+          userId,
+          postsCount,
+          criteria: contentRequest.criteriaJson,
+          callbackUrl, // Tell n8n where to send results
+        }, contentRequest.id).catch(err => {
+          console.error('Async webhook call failed:', err);
         });
       }
+
+      // Return immediately with pending status
+      res.json({
+        requestId: contentRequest.id,
+        status: "pending",
+        message: n8nWebhookUrl 
+          ? "AI generation request submitted. Poll /api/content/requests/:id for status."
+          : "Request created. Configure N8N_WEBHOOK_GENERATE_BATCH_POSTS to enable AI generation.",
+      });
     } catch (error) {
       console.error("Error generating AI posts:", error);
       res.status(500).json({ error: "Failed to generate AI posts" });
     }
   });
 
-  // Get content request status
+  // Get all content requests for current tenant
+  app.get("/api/ai/requests", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get all content requests for this tenant
+      const requests = await storage.getContentRequests(tenantId, userId);
+
+      res.json({ requests });
+    } catch (error) {
+      console.error("Error fetching content requests:", error);
+      res.status(500).json({ error: "Failed to fetch content requests" });
+    }
+  });
+
+  // Get content request status by ID
   app.get("/api/ai/requests/:requestId", authenticateClerk, async (req, res) => {
     try {
       const { requestId } = req.params;
@@ -2075,6 +2096,95 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching content request:", error);
       res.status(500).json({ error: "Failed to fetch content request" });
+    }
+  });
+
+  // Webhook callback from n8n with generation results
+  app.post("/api/ai/webhook-callback", express.json(), async (req, res) => {
+    try {
+      // Verify webhook secret for security
+      const webhookSecret = process.env.N8N_WEBHOOK_SECRET;
+      const providedSecret = req.headers['x-webhook-secret'] || req.headers['authorization']?.replace('Bearer ', '');
+      
+      if (!webhookSecret) {
+        console.error('N8N_WEBHOOK_SECRET not configured - webhook callback is insecure!');
+        return res.status(500).json({ error: "Webhook authentication not configured" });
+      }
+      
+      if (providedSecret !== webhookSecret) {
+        console.warn('Webhook callback received with invalid secret');
+        return res.status(401).json({ error: "Unauthorized - invalid webhook secret" });
+      }
+
+      const { requestId, status, content, posts, error } = req.body;
+
+      if (!requestId) {
+        return res.status(400).json({ error: "Missing requestId in callback" });
+      }
+
+      // Validate request exists
+      const [existingRequest] = await db
+        .select()
+        .from(contentRequests)
+        .where(eq(contentRequests.id, requestId))
+        .limit(1);
+
+      if (!existingRequest) {
+        return res.status(404).json({ error: "Content request not found" });
+      }
+
+      // Handle successful completion
+      if (status === "completed" || status === "generated") {
+        const updateData: any = {
+          status: "completed",
+          completedAt: new Date(),
+          generatedAt: new Date(),
+          contentData: content || posts,
+          progressDetail: "AI content generation completed successfully",
+        };
+
+        await storage.updateContentRequest(requestId, updateData);
+
+        return res.json({ 
+          success: true, 
+          message: "Content request updated successfully" 
+        });
+      }
+
+      // Handle failure
+      if (status === "failed" || error) {
+        await storage.updateContentRequest(requestId, {
+          status: "failed",
+          completedAt: new Date(),
+          errorMessage: typeof error === "string" ? error : error?.message || "AI generation failed",
+          errorDetails: typeof error === "object" ? error : { error: String(error) },
+          progressDetail: "AI content generation failed",
+        });
+
+        return res.json({ 
+          success: true, 
+          message: "Content request marked as failed" 
+        });
+      }
+
+      // Handle in-progress updates
+      if (status === "processing") {
+        await storage.updateContentRequest(requestId, {
+          status: "processing",
+          progressDetail: content?.message || "AI is generating content...",
+        });
+
+        return res.json({ 
+          success: true, 
+          message: "Content request status updated" 
+        });
+      }
+
+      // Unknown status
+      res.status(400).json({ error: "Invalid status in callback" });
+    } catch (error) {
+      console.error("Error handling n8n callback:", error);
+      res.status(500).json({ error: "Failed to process callback" });
     }
   });
 
