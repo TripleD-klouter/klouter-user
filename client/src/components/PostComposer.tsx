@@ -317,42 +317,58 @@ export function PostComposer() {
     setIsScheduling(true);
     
     try {
-      // Detect user timezone
-      const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      
       // Generate client request ID for idempotency
-      const clientRequestId = crypto.getRandomValues(new Uint8Array(8))
-        .reduce((str, byte) => str + byte.toString(16).padStart(2, '0'), '');
+      const clientRequestId = crypto.randomUUID();
       
       // Convert datetime-local to ISO string for JSON transport
       const scheduledForUTC = new Date(scheduledTime).toISOString();
       
-      // Create scheduled post using apiRequest for authentication
+      // Create scheduled post using new batch endpoint
       const response = await apiRequest("POST", "/api/posts", {
         content: postText,
-        platforms: selectedAccountIds.map(id => {
-          const account = allAccounts.find((acc: any) => acc.id === id);
-          return account?.platform || "linkedin";
-        }),
-        socialAccountIds: selectedAccountIds,
+        profileIds: selectedAccountIds, // Now using profileIds (one post per profile)
         scheduledFor: scheduledForUTC,
-        userTimezone,
         clientRequestId,
       });
 
-      // apiRequest already handles error checking, so response will be ok if we get here
       const result = await response.json();
 
       setIsScheduling(false);
+      
+      // Show success with per-account results
+      const postCount = result.posts?.length || 0;
+      const totalRequested = selectedAccountIds.length;
+      const failedCount = totalRequested - postCount;
+      
+      let description = `${postCount} post${postCount !== 1 ? 's' : ''} scheduled for ${new Date(scheduledTime).toLocaleString()}`;
+      
+      if (failedCount > 0) {
+        description += `, ${failedCount} failed`;
+        if (result.profileErrors?.length > 0) {
+          const errorMsg = result.profileErrors[0].error || 'Unknown error';
+          description += ` (${errorMsg})`;
+        }
+      }
+      
+      if (result.idempotent) {
+        description += ' (duplicate request - returned existing posts)';
+      }
+      
       toast({ 
-        title: "Post Scheduled", 
-        description: `Post scheduled for ${new Date(scheduledTime).toLocaleString()} to ${selectedAccountIds.length} account${selectedAccountIds.length !== 1 ? 's' : ''}` 
+        title: postCount > 0 ? "Post Scheduled" : "Scheduling Failed",
+        description,
+        variant: failedCount > 0 && postCount === 0 ? "destructive" : "default"
       });
       
-      // Clear form
-      setPostText("");
-      setSelectedAccountIds([]);
-      setScheduledTime("");
+      // Invalidate queries to refresh UI
+      queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+      
+      // Clear form only if at least some posts succeeded
+      if (postCount > 0) {
+        setPostText("");
+        setSelectedAccountIds([]);
+        setScheduledTime("");
+      }
     } catch (error) {
       setIsScheduling(false);
       toast({
