@@ -174,14 +174,18 @@ export function registerConnectorRoutes(app: Express) {
       const decryptedAccessToken = provider.decryptToken(connector!.accessToken);
       const profiles = await provider.discoverProfiles(decryptedAccessToken);
 
+      const user = await storage.getUser(userId);
+      const tenantId = user?.currentTenantId;
+
       for (const profileData of profiles) {
         const existingProfile = await storage.getProfileByPlatformAndProfileId(
           profileData.platform,
           profileData.profile_id
         );
 
+        let profile;
         if (existingProfile) {
-          await storage.updateProfile(existingProfile.id, {
+          profile = await storage.updateProfile(existingProfile.id, {
             profileName: profileData.profile_name,
             profileHandle: profileData.profile_handle,
             profileUrl: profileData.profile_url,
@@ -191,7 +195,7 @@ export function registerConnectorRoutes(app: Express) {
             metadata: profileData.metadata,
           });
         } else {
-          await storage.createProfile({
+          profile = await storage.createProfile({
             connectorId: connector!.id,
             platform: profileData.platform as any,
             accountType: profileData.account_type,
@@ -204,6 +208,36 @@ export function registerConnectorRoutes(app: Express) {
             canPost: profileData.can_post,
             metadata: profileData.metadata,
           });
+        }
+
+        // Auto-share the profile with the user's current tenant
+        if (tenantId && profile) {
+          const existingShare = await storage.getSharedProfile(tenantId, profile.id);
+          if (!existingShare) {
+            await storage.shareProfileWithTenant({
+              tenantId,
+              profileId: profile.id,
+              canPost: true,
+              canViewAnalytics: true,
+              sharedBy: userId,
+              sharedAt: new Date(),
+              isActive: true,
+            });
+
+            // Create audit event for auto-sharing
+            await storage.createAuditEvent({
+              tenantId,
+              userId,
+              eventType: 'profile_shared',
+              resourceType: 'social_profile',
+              resourceId: profile.id,
+              newData: {
+                platform: profileData.platform,
+                profileName: profileData.profile_name,
+                autoShared: true,
+              },
+            });
+          }
         }
       }
 

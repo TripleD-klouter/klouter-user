@@ -741,8 +741,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const tenantId = user[0].currentTenantId;
       
-      // Fetch accounts for specific platform from database
-      const accounts = await db.select({
+      // Fetch OLD accounts for specific platform from database
+      const legacyAccounts = await db.select({
         id: socialAccounts.id,
         platform: socialAccounts.platform,
         accountName: socialAccounts.accountName,
@@ -756,8 +756,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         eq(socialAccounts.platform, platform)
       ));
       
-      // Transform to frontend format
-      const formattedAccounts = accounts.map(account => ({
+      // Fetch NEW connector-based profiles shared with tenant
+      const sharedProfiles = await db.select({
+        profileId: socialProfiles.id,
+        platform: socialProfiles.platform,
+        profileName: socialProfiles.profileName,
+        profileHandle: socialProfiles.profileHandle,
+        followerCount: socialProfiles.followerCount,
+        metadata: socialProfiles.metadata,
+        tenantShareId: tenantSocialProfiles.id,
+      })
+      .from(tenantSocialProfiles)
+      .innerJoin(socialProfiles, eq(tenantSocialProfiles.profileId, socialProfiles.id))
+      .where(and(
+        eq(tenantSocialProfiles.tenantId, tenantId),
+        eq(tenantSocialProfiles.isActive, true),
+        eq(socialProfiles.platform, platform)
+      ));
+      
+      // Transform legacy accounts to frontend format
+      const formattedLegacyAccounts = legacyAccounts.map(account => ({
         id: account.id,
         platform: account.platform,
         accountName: account.accountName,
@@ -767,9 +785,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isPrimary: false,
         hasErrors: false,
         metadata: account.metadata,
+        source: 'legacy' as const,
       }));
       
-      res.json({ accounts: formattedAccounts });
+      // Transform connector-based profiles to frontend format
+      const formattedConnectorAccounts = sharedProfiles.map(profile => ({
+        id: profile.profileId,
+        platform: profile.platform,
+        accountName: profile.profileName,
+        accountId: profile.profileHandle || profile.profileName,
+        followers: profile.followerCount || 0,
+        isConnected: true,
+        isPrimary: false,
+        hasErrors: false,
+        metadata: profile.metadata,
+        source: 'connector' as const,
+      }));
+      
+      // Merge both sources
+      const allAccounts = [...formattedLegacyAccounts, ...formattedConnectorAccounts];
+      
+      res.json({ accounts: allAccounts });
     } catch (error) {
       console.error(`Error fetching ${req.params.platform} accounts:`, error);
       res.status(500).json({ error: `Failed to fetch ${req.params.platform} accounts` });
