@@ -12,7 +12,7 @@ export class LinkedInProvider extends OAuthProvider {
           ? `https://${process.env.REPLIT_DEV_DOMAIN}/api/auth/linkedin/callback`
           : 'http://localhost:5000/api/auth/linkedin/callback'
       ),
-      scopes: ['openid', 'profile', 'w_member_social', 'email', 'r_organization_social', 'w_organization_social'],
+      scopes: ['openid', 'profile', 'w_member_social', 'email'],
       authUrl: 'https://www.linkedin.com/oauth/v2/authorization',
       tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
     };
