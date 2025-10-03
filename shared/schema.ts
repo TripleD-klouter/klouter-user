@@ -200,16 +200,24 @@ export const tenantSocialProfiles = pgTable("tenant_social_profiles", {
   uniqueTenantProfile: unique().on(table.tenantId, table.profileId),
 }));
 
-// Posts table - now tenant-scoped  
+// Posts table - One post per profile architecture
 export const posts = pgTable("posts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), // KEEPING EXISTING TYPE
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   content: text("content").notNull(),
   mediaUrls: text("media_urls").array(), // array of object storage URLs for images/videos
-  platforms: text("platforms").array().notNull(), // which platforms to post to
-  profileIds: uuid("profile_ids").array(), // NEW: shared profile IDs to post to (tenant_social_profiles)
-  socialAccountIds: varchar("social_account_ids").array(), // DEPRECATED: kept for migration purposes
+  
+  // CHANGED: Single profile instead of array (nullable during migration)
+  profileId: uuid("profile_id").references(() => socialProfiles.id, { onDelete: "cascade" }), // Nullable for legacy posts
+  platform: text("platform"), // Derived from profile (nullable for legacy posts)
+  batchId: varchar("batch_id"), // Groups posts created together (for multi-account posting)
+  
+  // Legacy fields - kept for backward compatibility during migration
+  platforms: text("platforms").array(), // DEPRECATED: use platform instead
+  profileIds: uuid("profile_ids").array(), // DEPRECATED: use profileId instead
+  socialAccountIds: varchar("social_account_ids").array(), // DEPRECATED: old architecture
+  
   status: text("status").notNull().default("draft"), // draft, scheduled, published, failed
   scheduledFor: timestamp("scheduled_for"),
   publishedAt: timestamp("published_at"),
@@ -461,13 +469,14 @@ export const insertTenantSocialProfileSchema = createInsertSchema(tenantSocialPr
 export const insertPostSchema = createInsertSchema(posts).pick({
   content: true,
   mediaUrls: true,
-  platforms: true,
-  socialAccountIds: true,
+  profileId: true,
+  platform: true,
+  batchId: true,
   scheduledFor: true,
   userTimezone: true,
   clientRequestId: true,
 }).extend({
-  platforms: z.array(socialPlatformEnum),
+  platform: socialPlatformEnum,
   scheduledFor: z.union([z.date(), z.string().datetime()]).optional().transform((val) => {
     if (typeof val === 'string') return new Date(val);
     return val;
