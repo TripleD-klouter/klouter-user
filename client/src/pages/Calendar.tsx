@@ -14,10 +14,13 @@ interface CalendarStats {
 
 interface UpcomingPost {
   id: string;
+  batchId?: string;
   content: string;
   platforms: string[];
+  profileIds?: string[];
   scheduledFor: string;
   status: string;
+  postCount?: number;
 }
 
 export default function Calendar() {
@@ -140,28 +143,36 @@ export default function Calendar() {
               </div>
             ) : (
               <div className="space-y-4 max-h-[400px] overflow-y-auto">
-                {upcoming.map((post) => (
-                  <div key={post.id} className="border rounded-lg p-4 space-y-2" data-testid={`upcoming-post-${post.id}`}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <Badge variant="outline" className="text-xs">
-                          {format(parseISO(post.scheduledFor), 'MMM dd, yyyy HH:mm')}
-                        </Badge>
-                        <Badge variant="secondary" className="text-xs">
-                          {post.status}
-                        </Badge>
-                      </div>
-                      <div className="flex space-x-1">
-                        {post.platforms.map((platform) => (
-                          <Badge key={platform} variant="outline" className="text-xs">
-                            {platform}
+                {upcoming.map((post) => {
+                  const postKey = post.batchId || post.id;
+                  return (
+                    <div key={postKey} className="border rounded-lg p-4 space-y-2" data-testid={`upcoming-post-${postKey}`}>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Badge variant="outline" className="text-xs">
+                            {format(parseISO(post.scheduledFor), 'MMM dd, yyyy HH:mm')}
                           </Badge>
-                        ))}
+                          <Badge variant="secondary" className="text-xs">
+                            {post.status}
+                          </Badge>
+                          {post.postCount && post.postCount > 1 && (
+                            <Badge variant="default" className="text-xs">
+                              {post.postCount} profiles
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="flex gap-1 flex-wrap">
+                          {post.platforms.map((platform) => (
+                            <Badge key={platform} variant="outline" className="text-xs">
+                              {platform}
+                            </Badge>
+                          ))}
+                        </div>
                       </div>
+                      <p className="text-sm text-muted-foreground">{post.content}</p>
                     </div>
-                    <p className="text-sm text-muted-foreground">{post.content}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>
