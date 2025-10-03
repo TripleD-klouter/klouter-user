@@ -8,6 +8,9 @@ import {
   insertTenantUserSchema,
   insertSocialAccountSchema, 
   insertPostSchema,
+  insertContentRequestSchema,
+  generateSinglePostSchema,
+  generateBatchPostsSchema,
   updateUserSchema,
   updateTenantSchema,
   updateSocialAccountSchema,
@@ -20,6 +23,7 @@ import {
   type User,
   type SocialAccount,
   type Post,
+  type ContentRequest,
   tenants,
   users,
   tenantUsers,
@@ -1726,6 +1730,258 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching platform performance:", error);
       res.status(500).json({ error: "Failed to fetch platform performance" });
+    }
+  });
+
+  // ============================================================================
+  // AI CONTENT GENERATION API ENDPOINTS (n8n Integration)
+  // ============================================================================
+
+  // Helper function to call n8n webhook
+  async function callN8nWebhook(webhookUrl: string, payload: any): Promise<any> {
+    try {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        throw new Error(`n8n webhook failed: ${response.statusText}`);
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error('Error calling n8n webhook:', error);
+      throw error;
+    }
+  }
+
+  // Generate single post with AI
+  app.post("/api/ai/generate-post", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Validate request body
+      const validationResult = generateSinglePostSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data", 
+          details: validationResult.error.flatten().fieldErrors 
+        });
+      }
+      const { topics, tone, targetAudience, additionalContext } = validationResult.data;
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get tenant details for context
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      // Create content request record
+      const contentRequest = await storage.createContentRequest({
+        tenantId,
+        userId,
+        requestType: "single",
+        postsCount: 1,
+        criteriaJson: {
+          topics: topics || [],
+          tone: tone || "professional",
+          targetAudience: targetAudience || "",
+          additionalContext: additionalContext || "",
+          userContext: {
+            companyName: tenant[0].name,
+            industry: tenant[0].industry,
+            companySize: tenant[0].companySize,
+            description: tenant[0].description,
+          },
+        },
+        status: "pending",
+      });
+
+      // Call n8n webhook if configured
+      const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST;
+      if (n8nWebhookUrl) {
+        try {
+          const n8nResponse = await callN8nWebhook(n8nWebhookUrl, {
+            requestId: contentRequest.id,
+            tenantId,
+            userId,
+            criteria: contentRequest.criteriaJson,
+          });
+
+          // Update content request with generated content
+          await storage.updateContentRequest(contentRequest.id, {
+            status: "generated",
+            generatedAt: new Date(),
+            contentData: n8nResponse,
+          });
+
+          res.json({
+            requestId: contentRequest.id,
+            status: "generated",
+            content: n8nResponse,
+          });
+        } catch (n8nError) {
+          // Update request as failed
+          await storage.updateContentRequest(contentRequest.id, {
+            status: "rejected",
+          });
+          throw n8nError;
+        }
+      } else {
+        // No webhook configured - return request ID for polling
+        res.json({
+          requestId: contentRequest.id,
+          status: "pending",
+          message: "Request created. Configure N8N_WEBHOOK_GENERATE_SINGLE_POST to enable AI generation.",
+        });
+      }
+    } catch (error) {
+      console.error("Error generating AI post:", error);
+      res.status(500).json({ error: "Failed to generate AI post" });
+    }
+  });
+
+  // Generate multiple posts with AI (batch)
+  app.post("/api/ai/generate-posts", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Validate request body
+      const validationResult = generateBatchPostsSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data", 
+          details: validationResult.error.flatten().fieldErrors 
+        });
+      }
+      const { postsCount, timeframe, topics, tone, targetAudience, additionalContext } = validationResult.data;
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get tenant details for context
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      // Create content request record
+      const contentRequest = await storage.createContentRequest({
+        tenantId,
+        userId,
+        requestType: "batch",
+        postsCount,
+        criteriaJson: {
+          timeframe: timeframe || "week",
+          topics: topics || [],
+          tone: tone || "professional",
+          targetAudience: targetAudience || "",
+          additionalContext: additionalContext || "",
+          userContext: {
+            companyName: tenant[0].name,
+            industry: tenant[0].industry,
+            companySize: tenant[0].companySize,
+            description: tenant[0].description,
+          },
+        },
+        status: "pending",
+      });
+
+      // Call n8n webhook if configured
+      const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS;
+      if (n8nWebhookUrl) {
+        try {
+          const n8nResponse = await callN8nWebhook(n8nWebhookUrl, {
+            requestId: contentRequest.id,
+            tenantId,
+            userId,
+            postsCount,
+            criteria: contentRequest.criteriaJson,
+          });
+
+          // Update content request with generated content
+          await storage.updateContentRequest(contentRequest.id, {
+            status: "generated",
+            generatedAt: new Date(),
+            contentData: n8nResponse,
+          });
+
+          res.json({
+            requestId: contentRequest.id,
+            status: "generated",
+            posts: n8nResponse,
+          });
+        } catch (n8nError) {
+          // Update request as failed
+          await storage.updateContentRequest(contentRequest.id, {
+            status: "rejected",
+          });
+          throw n8nError;
+        }
+      } else {
+        // No webhook configured - return request ID for polling
+        res.json({
+          requestId: contentRequest.id,
+          status: "pending",
+          message: "Request created. Configure N8N_WEBHOOK_GENERATE_BATCH_POSTS to enable AI generation.",
+        });
+      }
+    } catch (error) {
+      console.error("Error generating AI posts:", error);
+      res.status(500).json({ error: "Failed to generate AI posts" });
+    }
+  });
+
+  // Get content request status
+  app.get("/api/ai/requests/:requestId", authenticateClerk, async (req, res) => {
+    try {
+      const { requestId } = req.params;
+      const userId = req.user?.id;
+      
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get content requests for this tenant
+      const requests = await storage.getContentRequests(tenantId, userId);
+      const request = requests.find(r => r.id === requestId);
+
+      if (!request) {
+        return res.status(404).json({ error: "Content request not found" });
+      }
+
+      res.json(request);
+    } catch (error) {
+      console.error("Error fetching content request:", error);
+      res.status(500).json({ error: "Failed to fetch content request" });
     }
   });
 

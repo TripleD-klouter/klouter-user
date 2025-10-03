@@ -520,6 +520,25 @@ export const insertContentRequestSchema = createInsertSchema(contentRequests).pi
   status: contentRequestStatusEnum.optional(),
 });
 
+// AI generation request schemas
+export const generateSinglePostSchema = z.object({
+  topics: z.array(z.string()).default([]),
+  tone: z.enum(["professional", "casual", "friendly", "authoritative", "conversational"]).default("professional"),
+  targetAudience: z.string().optional(),
+  additionalContext: z.string().optional(),
+});
+
+export const generateBatchPostsSchema = z.object({
+  postsCount: z.union([z.string(), z.number()]).transform(val => 
+    typeof val === 'string' ? parseInt(val, 10) : val
+  ).pipe(z.number().int().min(1).max(30)),
+  timeframe: z.enum(["day", "week", "2weeks", "month"]).default("week"),
+  topics: z.array(z.string()).default([]),
+  tone: z.enum(["professional", "casual", "friendly", "authoritative", "conversational"]).default("professional"),
+  targetAudience: z.string().optional(),
+  additionalContext: z.string().optional(),
+});
+
 export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
   postId: true,
   contentRequestId: true,
