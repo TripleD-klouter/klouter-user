@@ -3,12 +3,13 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Calendar, Clock, Image as ImageIcon, Send, Loader2 } from "lucide-react";
+import { Calendar, Clock, Image as ImageIcon, Send, Loader2, Sparkles } from "lucide-react";
 import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { AIGenerateDialog, type AIPreferences } from "@/components/AIGenerateDialog";
 
 interface SocialAccount {
   id: string;
@@ -36,6 +37,7 @@ export function PostComposer() {
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
   const [scheduledTime, setScheduledTime] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
+  const [showAIDialog, setShowAIDialog] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
@@ -89,6 +91,76 @@ export function PostComposer() {
       });
     }
   });
+
+  // AI generation mutations
+  const generateSinglePostMutation = useMutation({
+    mutationFn: async (preferences: AIPreferences) => {
+      const response = await apiRequest('POST', '/api/ai/generate-post', {
+        topics: preferences.topics,
+        tone: preferences.tone,
+        targetAudience: preferences.targetAudience,
+        additionalContext: preferences.additionalContext,
+      });
+      return response.json();
+    },
+    onSuccess: (data) => {
+      if (data.status === "generated" && data.content) {
+        setPostText(data.content.text || data.content.content || "");
+        toast({
+          title: "Post Generated!",
+          description: "AI has created your post. Review and edit as needed.",
+        });
+      }
+      setShowAIDialog(false);
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Generation Failed",
+        description: error.message || "Failed to generate post with AI",
+      });
+    },
+  });
+
+  const generateBatchPostsMutation = useMutation({
+    mutationFn: async (preferences: AIPreferences) => {
+      const response = await apiRequest('POST', '/api/ai/generate-posts', {
+        postsCount: preferences.postsCount,
+        timeframe: preferences.timeframe,
+        topics: preferences.topics,
+        tone: preferences.tone,
+        targetAudience: preferences.targetAudience,
+        additionalContext: preferences.additionalContext,
+      });
+      return response.json();
+    },
+    onSuccess: (data) => {
+      if (data.status === "generated" && data.posts) {
+        const count = Array.isArray(data.posts) ? data.posts.length : (data.posts.count || 0);
+        toast({
+          title: "Posts Generated!",
+          description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
+        });
+      }
+      setShowAIDialog(false);
+      queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Generation Failed",
+        description: error.message || "Failed to generate posts with AI",
+      });
+    },
+  });
+
+  const handleAIGenerate = (preferences: AIPreferences) => {
+    if (preferences.type === "single") {
+      generateSinglePostMutation.mutate(preferences);
+    } else {
+      generateBatchPostsMutation.mutate(preferences);
+    }
+  };
 
   const handlePostNow = async () => {
     if (!postText.trim()) {
@@ -305,6 +377,19 @@ export function PostComposer() {
           />
         </div>
 
+        {/* AI Generate Button */}
+        <div className="pt-2 border-t">
+          <Button
+            variant="outline"
+            onClick={() => setShowAIDialog(true)}
+            className="w-full"
+            data-testid="button-ai-generate"
+          >
+            <Sparkles className="h-4 w-4 mr-2" />
+            Generate with AI
+          </Button>
+        </div>
+
         {/* Action Buttons */}
         <div className="flex gap-2 pt-4">
           <Button
@@ -359,6 +444,13 @@ export function PostComposer() {
           </div>
         )}
       </CardContent>
+
+      <AIGenerateDialog
+        open={showAIDialog}
+        onOpenChange={setShowAIDialog}
+        onGenerate={handleAIGenerate}
+        isGenerating={generateSinglePostMutation.isPending || generateBatchPostsMutation.isPending}
+      />
     </Card>
   );
 }
