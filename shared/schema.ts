@@ -159,9 +159,7 @@ export const socialConnectors = pgTable("social_connectors", {
   metadata: jsonb("metadata"), // platform-specific connector data
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
-}, (table) => ({
-  uniqueUserPlatform: unique().on(table.userId, table.platform),
-}));
+});
 
 // Social Profiles table - Individual profiles/pages discovered from connectors
 // Can be personal profiles, company pages, Instagram business accounts, etc.

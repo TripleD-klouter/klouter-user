@@ -97,8 +97,6 @@ export function registerConnectorRoutes(app: Express) {
 
       const tokens = await provider.exchangeCodeForToken(code);
 
-      const existingConnector = await storage.getConnectorByUserAndPlatform(userId, platform);
-
       const encryptedAccessToken = provider.encryptToken(tokens.access_token);
       const encryptedRefreshToken = tokens.refresh_token 
         ? provider.encryptToken(tokens.refresh_token) 
@@ -108,67 +106,32 @@ export function registerConnectorRoutes(app: Express) {
         ? new Date(Date.now() + tokens.expires_in * 1000)
         : null;
 
-      let connector;
-      if (existingConnector) {
-        const oldExpiresAt = existingConnector.expiresAt;
-        connector = await storage.updateConnector(existingConnector.id, {
-          accessToken: encryptedAccessToken,
-          refreshToken: encryptedRefreshToken,
-          expiresAt,
-          tokenScopes: tokens.scope?.split(' '),
-          isActive: true,
-          lastRefreshedAt: new Date(),
-        });
+      // Always create a new connector - allows multiple accounts per platform
+      const connector = await storage.createConnector({
+        userId,
+        platform,
+        accessToken: encryptedAccessToken,
+        refreshToken: encryptedRefreshToken,
+        expiresAt,
+        tokenScopes: tokens.scope?.split(' '),
+        isActive: true,
+        lastRefreshedAt: new Date(),
+      });
 
-        const user = await storage.getUser(userId);
-        if (user?.currentTenantId) {
-          await storage.createAuditEvent({
-            tenantId: user.currentTenantId,
-            userId,
-            eventType: 'connector_added',
-            resourceType: 'social_connector',
-            resourceId: existingConnector.id,
-            oldData: {
-              expiresAt: oldExpiresAt?.toISOString(),
-              tokenScopes: existingConnector.tokenScopes,
-            },
-            newData: {
-              platform,
-              tokenScopes: tokens.scope?.split(' '),
-              expiresAt: expiresAt?.toISOString(),
-            },
-            metadataJson: {
-              action: 'connector_updated',
-            },
-          });
-        }
-      } else {
-        connector = await storage.createConnector({
+      const user = await storage.getUser(userId);
+      if (user?.currentTenantId) {
+        await storage.createAuditEvent({
+          tenantId: user.currentTenantId,
           userId,
-          platform,
-          accessToken: encryptedAccessToken,
-          refreshToken: encryptedRefreshToken,
-          expiresAt,
-          tokenScopes: tokens.scope?.split(' '),
-          isActive: true,
-          lastRefreshedAt: new Date(),
+          eventType: 'connector_added',
+          resourceType: 'social_connector',
+          resourceId: connector.id,
+          newData: {
+            platform,
+            tokenScopes: tokens.scope?.split(' '),
+            expiresAt: expiresAt?.toISOString(),
+          },
         });
-
-        const user = await storage.getUser(userId);
-        if (user?.currentTenantId) {
-          await storage.createAuditEvent({
-            tenantId: user.currentTenantId,
-            userId,
-            eventType: 'connector_added',
-            resourceType: 'social_connector',
-            resourceId: connector.id,
-            newData: {
-              platform,
-              tokenScopes: tokens.scope?.split(' '),
-              expiresAt: expiresAt?.toISOString(),
-            },
-          });
-        }
       }
 
       const decryptedAccessToken = provider.decryptToken(connector!.accessToken);
