@@ -1188,13 +1188,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantId = user[0].currentTenantId;
       
       // Check for existing posts with same clientRequestId (idempotency)
+      // Since we append profileId to clientRequestId, check for posts that start with the base clientRequestId
       const existingBatch = await db
         .select()
         .from(posts)
         .where(
           and(
             eq(posts.tenantId, tenantId),
-            eq(posts.clientRequestId, clientRequestId)
+            sql`${posts.clientRequestId} LIKE ${clientRequestId + '-%'}`
           )
         );
       
@@ -1257,7 +1258,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             batchId: batchId,
             status: status,
             scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
-            clientRequestId: clientRequestId,
+            clientRequestId: `${clientRequestId}-${profile.profileId}`, // Make unique per profile
           }).returning();
           
           createdPosts.push(newPost);

@@ -1,0 +1,46 @@
+Post creation error: DrizzleQueryError: Failed query: insert into "posts" ("id", "tenant_id", "user_id", "content", "media_urls", "profile_id", "platform", "batch_id", "platforms", "profile_ids", "social_account_ids", "status", "scheduled_for", "published_at", "engagement", "post_results", "processing_attempts", "max_attempts", "next_attempt_at", "processing_until", "agent_id", "last_error", "error_type", "user_timezone", "client_request_id", "created_at", "updated_at") values (default, $1, $2, $3, $4, $5, $6, $7, $8, $9, default, $10, $11, default, default, default, default, default, default, default, default, default, default, default, $12, default, default) returning "id", "tenant_id", "user_id", "content", "media_urls", "profile_id", "platform", "batch_id", "platforms", "profile_ids", "social_account_ids", "status", "scheduled_for", "published_at", "engagement", "post_results", "processing_attempts", "max_attempts", "next_attempt_at", "processing_until", "agent_id", "last_error", "error_type", "user_timezone", "client_request_id", "created_at", "updated_at"
+params: a7052f4b-25c6-48d9-b8b7-030db520065f,user_33VMNrW1GRl33D0tAGysYipGG9Y,Test Scheduled post to 2 accounts to see what DB records it creates,{},7d3f2f66-d381-4b44-b474-7f005d8abcaf,linkedin,210efd47-ad7f-4da5-96e1-5deda65d8735,{"linkedin"},{"7d3f2f66-d381-4b44-b474-7f005d8abcaf"},scheduled,2025-10-03T15:00:00.000Z,2f61b31c-59f6-4097-8f5e-d2ce14fc4524
+    at PostgresJsPreparedQuery.queryWithCache (/home/runner/workspace/node_modules/src/pg-core/session.ts:73:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async <anonymous> (/home/runner/workspace/node_modules/src/postgres-js/session.ts:58:17)
+    at async <anonymous> (/home/runner/workspace/server/routes.ts:1248:29)
+    at async scope (file:///home/runner/workspace/node_modules/postgres/src/index.js:260:18)
+    at async Function.begin (file:///home/runner/workspace/node_modules/postgres/src/index.js:243:14)
+    at async <anonymous> (/home/runner/workspace/server/routes.ts:1244:22) {
+  query: 'insert into "posts" ("id", "tenant_id", "user_id", "content", "media_urls", "profile_id", "platform", "batch_id", "platforms", "profile_ids", "social_account_ids", "status", "scheduled_for", "published_at", "engagement", "post_results", "processing_attempts", "max_attempts", "next_attempt_at", "processing_until", "agent_id", "last_error", "error_type", "user_timezone", "client_request_id", "created_at", "updated_at") values (default, $1, $2, $3, $4, $5, $6, $7, $8, $9, default, $10, $11, default, default, default, default, default, default, default, default, default, default, default, $12, default, default) returning "id", "tenant_id", "user_id", "content", "media_urls", "profile_id", "platform", "batch_id", "platforms", "profile_ids", "social_account_ids", "status", "scheduled_for", "published_at", "engagement", "post_results", "processing_attempts", "max_attempts", "next_attempt_at", "processing_until", "agent_id", "last_error", "error_type", "user_timezone", "client_request_id", "created_at", "updated_at"',
+  params: [
+    'a7052f4b-25c6-48d9-b8b7-030db520065f',
+    'user_33VMNrW1GRl33D0tAGysYipGG9Y',
+    'Test Scheduled post to 2 accounts to see what DB records it creates',
+    '{}',
+    '7d3f2f66-d381-4b44-b474-7f005d8abcaf',
+    'linkedin',
+    '210efd47-ad7f-4da5-96e1-5deda65d8735',
+    '{"linkedin"}',
+    '{"7d3f2f66-d381-4b44-b474-7f005d8abcaf"}',
+    'scheduled',
+    '2025-10-03T15:00:00.000Z',
+    '2f61b31c-59f6-4097-8f5e-d2ce14fc4524'
+  ],
+  cause: PostgresError: duplicate key value violates unique constraint "idx_posts_client_request_id"
+      at ErrorResponse (file:///home/runner/workspace/node_modules/postgres/src/connection.js:794:26)
+      at handle (file:///home/runner/workspace/node_modules/postgres/src/connection.js:480:6)
+      at TLSSocket.data (file:///home/runner/workspace/node_modules/postgres/src/connection.js:315:9)
+      at TLSSocket.emit (node:events:524:28)
+      at addChunk (node:internal/streams/readable:561:12)
+      at readableAddChunkPushByteMode (node:internal/streams/readable:512:3)
+      at Readable.push (node:internal/streams/readable:392:5)
+      at TLSWrap.onStreamRead (node:internal/stream_base_commons:191:23) {
+    severity_local: 'ERROR',
+    severity: 'ERROR',
+    code: '23505',
+    detail: 'Key (tenant_id, client_request_id)=(a7052f4b-25c6-48d9-b8b7-030db520065f, 2f61b31c-59f6-4097-8f5e-d2ce14fc4524) already exists.',
+    schema_name: 'public',
+    table_name: 'posts',
+    constraint_name: 'idx_posts_client_request_id',
+    file: 'nbtinsert.c',
+    line: '666',
+    routine: '_bt_check_unique'
+  }
+}
+2:26:25 PM [express] POST /api/posts 400 in 4479ms :: {"error":"Failed to create post"}
