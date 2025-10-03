@@ -12,7 +12,7 @@ export const billingTierEnum = z.enum(["basic", "premium", "enterprise"]);
 export const featureCategoryEnum = z.enum(["posting", "analytics", "accounts", "team", "admin", "content", "compliance", "agency"]);
 export const auditEventTypeEnum = z.enum(["login", "permission_change", "data_access", "post_create", "user_invite", "role_change", "token_refreshed", "token_refresh_failed", "connector_added", "profile_shared", "profile_unshared"]);
 export const contentRequestStatusEnum = z.enum(["pending", "processing", "completed", "failed", "approved", "rejected"]);
-export const approvalStatusEnum = z.enum(["pending", "approved", "rejected", "bypassed"]);
+export const approvalStatusEnum = z.enum(["pending_approval", "approved", "rejected", "bypassed"]);
 export const consentTypeEnum = z.enum(["data_processing", "marketing", "analytics", "cookies"]);
 export const quotaTypeEnum = z.enum(["posts_per_month", "social_accounts", "team_members", "api_calls"]);
 
@@ -37,6 +37,7 @@ export const tenants = pgTable("tenants", {
   tier: text("tier").notNull().default("basic"), // basic, premium, enterprise
   stripeCustomerId: text("stripe_customer_id"),
   clerkOrgId: varchar("clerk_org_id").unique(), // Clerk organization ID
+  autoApproveAIPosts: boolean("auto_approve_ai_posts").notNull().default(true), // Auto-approve AI-generated posts
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
@@ -219,6 +220,8 @@ export const posts = pgTable("posts", {
   socialAccountIds: varchar("social_account_ids").array(), // DEPRECATED: old architecture
   
   status: text("status").notNull().default("draft"), // draft, scheduled, published, failed
+  approvalStatus: text("approval_status").default("approved"), // pending_approval, approved, rejected - for AI-generated posts
+  contentRequestId: uuid("content_request_id").references(() => contentRequests.id, { onDelete: "set null" }), // Link to AI generation request
   scheduledFor: timestamp("scheduled_for"),
   publishedAt: timestamp("published_at"),
   engagement: jsonb("engagement"), // likes, shares, comments, views per platform
@@ -314,7 +317,7 @@ export const postApprovals = pgTable("post_approvals", {
   postId: varchar("post_id").notNull().references(() => posts.id, { onDelete: "cascade" }),
   contentRequestId: uuid("content_request_id").references(() => contentRequests.id, { onDelete: "set null" }),
   approverId: text("approver_id").references(() => users.id, { onDelete: "set null" }),
-  status: text("status").default("pending"), // pending, approved, rejected, bypassed
+  status: text("status").default("pending_approval"), // pending_approval, approved, rejected, bypassed
   approvedAt: timestamp("approved_at"),
   bypassedBy: text("bypassed_by").references(() => users.id, { onDelete: "set null" }),
   bypassReason: text("bypass_reason"),
