@@ -86,7 +86,7 @@ import {
 } from './objectStorage';
 import { ObjectPermission } from './objectAcl';
 import { db } from './db';
-import { eq, and, or, isNull } from 'drizzle-orm';
+import { eq, and, or, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { registerConnectorRoutes } from './connectorRoutes';
 
