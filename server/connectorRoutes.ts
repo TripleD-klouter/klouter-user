@@ -412,14 +412,22 @@ export function registerConnectorRoutes(app: Express) {
       const profilesWithDetails = await Promise.all(
         sharedProfileRecords.map(async (share) => {
           const profile = await storage.getProfile(share.profileId);
+          if (!profile) return null;
+          
           return {
-            ...share,
-            profile,
+            id: share.id,
+            profileId: share.profileId,
+            platform: profile.platform,
+            displayName: profile.profileName,
+            profileType: profile.accountType,
+            canPost: share.canPost,
           };
         })
       );
 
-      res.json(profilesWithDetails);
+      // Filter out any null values and return in expected format
+      const profiles = profilesWithDetails.filter(p => p !== null);
+      res.json({ profiles });
     } catch (error) {
       console.error('Error fetching shared profiles:', error);
       res.status(500).json({ error: 'Failed to fetch shared profiles' });
