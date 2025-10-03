@@ -117,3 +117,64 @@ Implemented a new connector-based architecture to support multiple team members 
 - OAuth flow requires individual authentication (can't add someone else's account - by design for security)
 - In-memory OAuth state storage documented; consider persistent storage for multi-process scaling
 - LinkedIn requires full URNs for posting (not just numeric IDs)
+
+### Batch-Based Posts Architecture (October 2025)
+
+Refactored from array-based multi-profile posts to one-post-per-profile design with batch grouping for simplified scheduler logic and granular status tracking.
+
+**Database Schema Changes:**
+- `posts` table refactored to store one post per social profile
+- New fields:
+  - `profileId`: Single social profile ID (replaces profileIds array)
+  - `platform`: Platform name (linkedin/twitter/facebook/instagram)
+  - `batchId`: UUID grouping posts created together (optional, for multi-profile posts)
+  - `clientRequestId`: Idempotency key for duplicate request detection
+- Legacy fields (`profileIds`, `platforms` arrays) retained temporarily for migration
+- Simplified scheduler: Process individual posts without array iteration
+
+**API Endpoints:**
+- `POST /api/posts/publish` - Immediate posting with transaction safety
+  - Creates one post record per selected profile with shared batchId
+  - Rollback entire batch on any profile failure
+  - Returns per-account success/failure results
+- `POST /api/posts` - Schedule posts with idempotency protection
+  - Uses clientRequestId + tenantId for duplicate detection
+  - Creates one post per profile grouped by batchId
+  - Transaction-safe: All-or-nothing batch creation
+- `GET /api/calendar/upcoming` - Batch-aware calendar view
+  - Groups posts by batchId for unified display
+  - Returns aggregated metadata: platforms array, profileIds array, postCount
+  - Single posts (no batchId) returned as-is
+
+**Frontend Changes:**
+- `PostComposer`:
+  - Generates clientRequestId (crypto.randomUUID()) for idempotent requests
+  - Displays per-account results after scheduling/publishing
+  - Smart form clearing: Only clears on successful submission
+  - Batch response handling with detailed success/error breakdown
+- `Calendar`:
+  - Displays batched posts as single cards
+  - Shows "X profiles" badge for multi-profile batches
+  - Aggregated platform badges from batch metadata
+  - Uses batchId for keys/testids with fallback to post.id
+
+**Technical Implementation:**
+- Transaction Safety: All batch post creation wrapped in Drizzle transactions
+- Idempotency: Schedule endpoint checks existing clientRequestId before insertion
+- Error Handling: Partial failures trigger rollback, return detailed error messages
+- Scheduler Logic: Processes individual posts (no array iteration required)
+- Status Tracking: Per-post status updates (published/failed) isolated to single records
+
+**Migration Strategy:**
+- Migration script needed: Split existing multi-profile posts into separate records
+- Query posts with profileIds.length > 1
+- Create new rows: One per profileId with same batchId
+- Preserve all metadata (content, scheduledFor, status, etc.)
+- Run `npm run db:push --force` after schema changes to enforce NOT NULL constraints
+
+**Architectural Benefits:**
+- Simplified scheduler: No array iteration, direct post processing
+- Granular status: Individual post success/failure tracking
+- Better retry logic: Retry single failed posts without affecting batch
+- Clear data model: One row = one post to one profile
+- Transaction safety: All-or-nothing batch creation prevents partial states
