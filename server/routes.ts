@@ -1620,18 +1620,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
           eq(posts.status, "scheduled")
         ));
 
-      // Filter and sort by scheduled date
-      const upcoming = upcomingPosts
-        .filter(post => post.scheduledFor && new Date(post.scheduledFor) > new Date())
+      // Filter by future scheduled date and group by batchId
+      const futurePosts = upcomingPosts
+        .filter(post => post.scheduledFor && new Date(post.scheduledFor) > new Date());
+      
+      // Group posts by batchId (or use individual posts if no batchId)
+      const batchMap = new Map<string, typeof futurePosts>();
+      
+      for (const post of futurePosts) {
+        const key = post.batchId || post.id; // Use batchId or fallback to individual post id
+        if (!batchMap.has(key)) {
+          batchMap.set(key, []);
+        }
+        batchMap.get(key)!.push(post);
+      }
+      
+      // Convert batches to response format
+      const upcoming = Array.from(batchMap.values())
+        .map(batch => {
+          const firstPost = batch[0];
+          return {
+            id: firstPost.batchId || firstPost.id,
+            batchId: firstPost.batchId,
+            content: firstPost.content.substring(0, 100) + (firstPost.content.length > 100 ? '...' : ''),
+            platforms: batch.map(p => p.platform).filter(Boolean) as string[], // Collect platforms from batch
+            profileIds: batch.map(p => p.profileId).filter(Boolean) as string[], // Include profile IDs
+            scheduledFor: firstPost.scheduledFor,
+            status: firstPost.status,
+            postCount: batch.length, // How many profiles this batch posts to
+          };
+        })
         .sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime())
-        .slice(0, 10) // Limit to next 10 posts
-        .map(post => ({
-          id: post.id,
-          content: post.content.substring(0, 100) + (post.content.length > 100 ? '...' : ''),
-          platforms: post.platforms,
-          scheduledFor: post.scheduledFor,
-          status: post.status
-        }));
+        .slice(0, 10); // Limit to next 10 batches
 
       res.json({ upcoming });
     } catch (error) {
