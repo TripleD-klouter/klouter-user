@@ -576,12 +576,17 @@ export const generateBatchPostsSchema = z.object({
 });
 
 export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
-  postId: true,
+  tenantId: true,
+  userId: true,
+  content: true,
+  mediaUrls: true,
+  profileId: true,
+  platform: true,
+  scheduledFor: true,
   contentRequestId: true,
-  bypassReason: true,
-  approvalNotes: true,
+  batchId: true,
 }).extend({
-  status: approvalStatusEnum.optional(),
+  approvalStatus: approvalStatusEnum.optional(),
 });
 
 export const insertAuditEventSchema = createInsertSchema(auditEvents).pick({
