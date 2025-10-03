@@ -281,6 +281,8 @@ export const contentRequests = pgTable("content_requests", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  requestType: text("request_type").notNull().default("single"), // single, batch
+  postsCount: integer("posts_count").default(1), // Number of posts to generate (for batch requests)
   criteriaJson: jsonb("criteria_json").notNull(),
   externalServiceId: text("external_service_id"),
   status: text("status").default("pending"), // pending, generated, approved, rejected
@@ -508,9 +510,13 @@ export const insertRoleFeatureSchema = createInsertSchema(roleFeatures).pick({
 });
 
 export const insertContentRequestSchema = createInsertSchema(contentRequests).pick({
+  requestType: true,
+  postsCount: true,
   criteriaJson: true,
   externalServiceId: true,
 }).extend({
+  requestType: z.enum(["single", "batch"]).default("single"),
+  postsCount: z.number().int().min(1).default(1),
   status: contentRequestStatusEnum.optional(),
 });
 
