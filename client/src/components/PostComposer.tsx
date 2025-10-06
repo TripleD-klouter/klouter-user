@@ -552,7 +552,7 @@ export function PostComposer() {
             placeholder="What's happening? Share your thoughts..."
             value={postText}
             onChange={(e) => setPostText(e.target.value)}
-            className="min-h-[120px] resize-none"
+            className="min-h-[120px] resize-y"
             data-testid="textarea-post-content"
           />
           <div className="flex justify-between items-center text-sm">
