@@ -392,6 +392,74 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Tenant Settings Endpoints
+  app.get("/api/settings/tenant", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, user[0].currentTenantId))
+        .limit(1);
+        
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      res.json({ autoApproveAIPosts: tenant[0].autoApproveAIPosts });
+    } catch (error) {
+      console.error("Error fetching tenant settings:", error);
+      res.status(500).json({ error: "Failed to fetch tenant settings" });
+    }
+  });
+
+  app.patch("/api/settings/tenant", authenticateClerk, async (req, res) => {
+    try {
+      const updateSettingsSchema = z.object({
+        autoApproveAIPosts: z.boolean().optional(),
+      });
+
+      const validatedData = updateSettingsSchema.parse(req.body);
+      
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      const updatedTenants = await db
+        .update(tenants)
+        .set(validatedData)
+        .where(eq(tenants.id, user[0].currentTenantId))
+        .returning();
+        
+      if (!updatedTenants.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      res.json({ autoApproveAIPosts: updatedTenants[0].autoApproveAIPosts });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid request body", details: error.errors });
+      }
+      console.error("Error updating tenant settings:", error);
+      res.status(500).json({ error: "Failed to update tenant settings" });
+    }
+  });
+
   app.get("/api/billing/subscription", authenticateClerk, async (req, res) => {
     try {
       // Find customer by email

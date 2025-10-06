@@ -4,11 +4,46 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key } from "lucide-react";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Settings() {
   const { user } = useUser();
+  const { toast } = useToast();
+
+  // Fetch tenant settings
+  const { data: tenantSettings, isLoading: settingsLoading } = useQuery<{ autoApproveAIPosts: boolean }>({
+    queryKey: ['/api/settings/tenant'],
+  });
+
+  // Mutation to update tenant settings
+  const updateSettingsMutation = useMutation({
+    mutationFn: async (data: { autoApproveAIPosts: boolean }) => {
+      const response = await apiRequest('PATCH', '/api/settings/tenant', data);
+      return await response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/settings/tenant'] });
+      toast({
+        title: "Settings updated",
+        description: "Your tenant settings have been saved successfully.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to update settings. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleAutoApproveToggle = (checked: boolean) => {
+    updateSettingsMutation.mutate({ autoApproveAIPosts: checked });
+  };
 
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
@@ -22,6 +57,36 @@ export default function Settings() {
       </div>
 
       <div className="grid gap-4">
+        {/* AI Post Approval Settings */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center space-x-2">
+              <Sparkles className="h-5 w-5" />
+              <span>AI Post Approval</span>
+            </CardTitle>
+            <CardDescription>
+              Configure how AI-generated posts are handled in your workflow
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="auto-approve-ai-posts">Require approval for AI-generated posts</Label>
+                <p className="text-sm text-muted-foreground">
+                  When enabled, AI-generated posts will be sent to the approval queue instead of being auto-scheduled
+                </p>
+              </div>
+              <Switch 
+                id="auto-approve-ai-posts" 
+                checked={!tenantSettings?.autoApproveAIPosts}
+                onCheckedChange={(checked) => handleAutoApproveToggle(!checked)}
+                disabled={settingsLoading || updateSettingsMutation.isPending}
+                data-testid="switch-auto-approve-ai-posts" 
+              />
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Profile Settings */}
         <Card>
           <CardHeader>
