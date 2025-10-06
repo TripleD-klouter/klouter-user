@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AIGenerateDialog, type AIPreferences } from "@/components/AIGenerateDialog";
+import { useLocation } from "wouter";
 
 // Helper to get auth headers
 async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -58,6 +59,7 @@ export function PostComposer() {
   const [generationStatus, setGenerationStatus] = useState<string>("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
   
   // Fetch shared profiles (new connector/profile architecture)
   const { data: profilesData, isLoading: accountsLoading } = useQuery<{
@@ -277,11 +279,29 @@ export function PostComposer() {
                 toast({
                   title: "Posts Created!",
                   description: `${result.created.posts} posts have been scheduled. Check your calendar.`,
+                  action: (
+                    <Button 
+                      size="sm" 
+                      onClick={() => setLocation('/calendar')}
+                      data-testid="button-view-calendar"
+                    >
+                      View Calendar
+                    </Button>
+                  ),
                 });
               } else {
                 toast({
                   title: "Posts Ready for Review!",
                   description: `${result.created.approvals} posts are waiting for approval. Check the Approval Queue.`,
+                  action: (
+                    <Button 
+                      size="sm" 
+                      onClick={() => setLocation('/approvals')}
+                      data-testid="button-view-approvals"
+                    >
+                      View Queue
+                    </Button>
+                  ),
                 });
               }
               queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
