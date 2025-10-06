@@ -267,10 +267,6 @@ export function PostComposer() {
         // Handle progress updates
         if (request.progressDetail && request.status === 'processing') {
           setGenerationStatus(request.progressDetail);
-          toast({
-            title: "Progress Update",
-            description: request.progressDetail,
-          });
         }
 
         // Handle completion

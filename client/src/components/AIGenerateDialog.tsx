@@ -96,11 +96,34 @@ export function AIGenerateDialog({ open, onOpenChange, onGenerate, isGenerating 
             Generate AI Content
           </DialogTitle>
           <DialogDescription>
-            Provide your preferences and let AI create engaging social media content for you
+            {isGenerating ? "Your AI content is being created..." : "Provide your preferences and let AI create engaging social media content for you"}
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs value={generationType} onValueChange={(v) => setGenerationType(v as "single" | "batch")} className="w-full">
+        {isGenerating ? (
+          <div className="flex flex-col items-center justify-center py-12 space-y-6" data-testid="loading-animation">
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center justify-center">
+                <Sparkles className="h-12 w-12 text-primary animate-pulse" />
+              </div>
+              <Loader2 className="h-20 w-20 text-primary/30 animate-spin" />
+            </div>
+            <div className="text-center space-y-2">
+              <p className="text-lg font-medium" data-testid="text-generation-status">
+                {generationStatus || "Generating..."}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                This usually takes a few moments
+              </p>
+            </div>
+            <div className="flex gap-1">
+              <div className="h-2 w-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+              <div className="h-2 w-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+              <div className="h-2 w-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+            </div>
+          </div>
+        ) : (
+          <Tabs value={generationType} onValueChange={(v) => setGenerationType(v as "single" | "batch")} className="w-full">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="single" data-testid="tab-single-post">Single Post</TabsTrigger>
             <TabsTrigger value="batch" data-testid="tab-batch-posts">Multiple Posts</TabsTrigger>
@@ -308,37 +331,31 @@ export function AIGenerateDialog({ open, onOpenChange, onGenerate, isGenerating 
             </div>
           </TabsContent>
         </Tabs>
+        )}
 
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => handleClose(false)}
-            disabled={isGenerating}
-            data-testid="button-cancel"
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleGenerate}
-            disabled={
-              isGenerating || 
-              (generationType === "batch" && (isNaN(parseInt(postsCount)) || parseInt(postsCount) < 1 || parseInt(postsCount) > 30))
-            }
-            data-testid="button-generate"
-          >
-            {isGenerating ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {generationStatus || "Generating..."}
-              </>
-            ) : (
-              <>
-                <Sparkles className="mr-2 h-4 w-4" />
-                Generate {generationType === "batch" ? `${postsCount} Posts` : "Post"}
-              </>
-            )}
-          </Button>
-        </DialogFooter>
+        {!isGenerating && (
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => handleClose(false)}
+              disabled={isGenerating}
+              data-testid="button-cancel"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleGenerate}
+              disabled={
+                isGenerating || 
+                (generationType === "batch" && (isNaN(parseInt(postsCount)) || parseInt(postsCount) < 1 || parseInt(postsCount) > 30))
+              }
+              data-testid="button-generate"
+            >
+              <Sparkles className="mr-2 h-4 w-4" />
+              Generate {generationType === "batch" ? `${postsCount} Posts` : "Post"}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
