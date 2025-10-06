@@ -2511,7 +2511,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Call n8n webhook asynchronously (fire-and-forget)
       const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST;
       
+      console.log(`[AI Generation] Request ${contentRequest.id} - Webhook URL configured: ${!!n8nWebhookUrl}`);
+      
       if (n8nWebhookUrl) {
+        console.log(`[AI Generation] Calling n8n webhook for request ${contentRequest.id}`);
         // Fire-and-forget: Call webhook async without waiting
         // n8n will write directly to Supabase contentRequests table
         callN8nWebhookAsync(n8nWebhookUrl, {
@@ -2520,8 +2523,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           userId,
           criteria: contentRequest.criteriaJson,
         }, contentRequest.id).catch(err => {
-          console.error('Async webhook call failed:', err);
+          console.error(`[AI Generation] Async webhook call failed for request ${contentRequest.id}:`, err);
         });
+      } else {
+        console.warn(`[AI Generation] N8N_WEBHOOK_GENERATE_SINGLE_POST not configured - request ${contentRequest.id} will remain pending`);
       }
 
       // Return immediately with pending status
