@@ -20,6 +20,7 @@ interface UpcomingPost {
   profileIds?: string[];
   scheduledFor: string;
   status: string;
+  approvalStatus?: string;
   postCount?: number;
 }
 
@@ -155,6 +156,11 @@ export default function Calendar() {
                           <Badge variant="secondary" className="text-xs">
                             {post.status}
                           </Badge>
+                          {post.approvalStatus === 'pending_approval' && (
+                            <Badge variant="outline" className="text-xs border-yellow-500 text-yellow-700 dark:text-yellow-400">
+                              Pending Approval
+                            </Badge>
+                          )}
                           {post.postCount && post.postCount > 1 && (
                             <Badge variant="default" className="text-xs">
                               {post.postCount} profiles
