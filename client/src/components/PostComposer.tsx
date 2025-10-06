@@ -187,7 +187,22 @@ export function PostComposer() {
 
   // Real-time subscription to content requests
   useEffect(() => {
-    if (!activeRequestId) return;
+    if (!activeRequestId) {
+      return;
+    }
+
+    let isActive = true;
+    const timeoutId = setTimeout(() => {
+      if (isActive) {
+        toast({
+          variant: "destructive",
+          title: "Generation Timeout",
+          description: "AI generation is taking longer than expected. Please check your Activity later.",
+        });
+        setActiveRequestId(null);
+        setShowAIDialog(false);
+      }
+    }, 180000); // 3 minute timeout
 
     const channel = supabase
       .channel(`content-request-${activeRequestId}`)
@@ -200,6 +215,8 @@ export function PostComposer() {
           filter: `id=eq.${activeRequestId}`,
         },
         (payload) => {
+          if (!isActive) return; // Guard against stale callbacks
+          
           const request = payload.new as any;
 
           // Handle progress updates
@@ -230,11 +247,11 @@ export function PostComposer() {
                 description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
               });
               queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
             }
             
             setShowAIDialog(false);
             setActiveRequestId(null);
-            channel.unsubscribe();
           }
 
           // Handle failure
@@ -247,18 +264,34 @@ export function PostComposer() {
             });
             setShowAIDialog(false);
             setActiveRequestId(null);
-            channel.unsubscribe();
           }
         }
       )
-      .subscribe();
+      .subscribe((status, err) => {
+        if (err && isActive) {
+          console.error('Subscription error:', err);
+          toast({
+            variant: "destructive",
+            title: "Connection Error",
+            description: "Lost connection to real-time updates. Please refresh the page.",
+          });
+          setActiveRequestId(null);
+          setShowAIDialog(false);
+        }
+      });
 
     subscriptionRef.current = channel;
 
     return () => {
-      channel.unsubscribe();
+      isActive = false;
+      clearTimeout(timeoutId);
+      if (subscriptionRef.current) {
+        subscriptionRef.current.unsubscribe().then(() => {
+          subscriptionRef.current = null;
+        });
+      }
     };
-  }, [activeRequestId, toast, queryClient, setPostText, setShowAIDialog]);
+  }, [activeRequestId, toast, queryClient]);
 
   const handleAIGenerate = (preferences: AIPreferences) => {
     if (preferences.type === "single") {

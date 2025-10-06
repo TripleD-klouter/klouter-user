@@ -30,6 +30,7 @@ import {
   socialAccounts,
   posts,
   contentRequests,
+  postApprovals,
   subscriptions,
   roles,
   teamInvitations,
@@ -1308,6 +1309,217 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Failed to delete post" });
+    }
+  });
+
+  // Convert completed AI content request to posts
+  app.post("/api/posts/create-from-request/:requestId", authenticateClerk, async (req, res) => {
+    try {
+      const { requestId } = req.params;
+      const userId = req.user?.id;
+      
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenantId = user[0].currentTenantId;
+
+      // Fetch content request
+      const contentRequest = await db
+        .select()
+        .from(contentRequests)
+        .where(eq(contentRequests.id, requestId))
+        .limit(1);
+
+      if (!contentRequest.length) {
+        return res.status(404).json({ error: "Content request not found" });
+      }
+
+      const request = contentRequest[0];
+
+      // Verify tenant isolation
+      if (request.tenantId !== tenantId) {
+        return res.status(403).json({ error: "Access denied - content request belongs to different tenant" });
+      }
+
+      // Verify status is completed
+      if (request.status !== 'completed') {
+        return res.status(400).json({ 
+          error: `Content request must be in 'completed' status. Current status: ${request.status}` 
+        });
+      }
+
+      // Validate contentData exists
+      if (!request.contentData) {
+        return res.status(400).json({ error: "Content request has no generated content" });
+      }
+
+      // Get tenant's auto-approve setting
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      const autoApprove = tenant[0].autoApproveAIPosts;
+
+      // Normalize contentData to array format
+      const contentData = request.contentData as any;
+      let postsToCreate: Array<{
+        content: string;
+        mediaUrls?: string[];
+        scheduledFor?: string | Date;
+        profileId?: string;
+        platform?: string;
+      }> = [];
+
+      // Handle single vs batch requests
+      if (request.requestType === 'batch' && Array.isArray(contentData)) {
+        postsToCreate = contentData;
+      } else if (request.requestType === 'single') {
+        // Single request - contentData should be an object
+        postsToCreate = [{
+          content: contentData.text || contentData.content || '',
+          mediaUrls: contentData.mediaUrls || [],
+          scheduledFor: contentData.scheduledFor,
+          profileId: contentData.profileId,
+          platform: contentData.platform,
+        }];
+      } else {
+        return res.status(400).json({ 
+          error: "Invalid content data format",
+          details: "Expected array for batch or object for single request"
+        });
+      }
+
+      // Validate we have content to create
+      if (postsToCreate.length === 0) {
+        return res.status(400).json({ error: "No posts to create from content data" });
+      }
+
+      // Validate required fields in content data
+      for (const postData of postsToCreate) {
+        if (!postData.content || !postData.content.trim()) {
+          return res.status(400).json({ 
+            error: "Invalid content data: content is required and cannot be empty"
+          });
+        }
+      }
+
+      // Generate batch ID for grouping
+      const batchId = crypto.randomUUID();
+
+      if (autoApprove) {
+        // AUTO-APPROVE: Create posts directly
+        const result = await db.transaction(async (tx) => {
+          const createdPosts: any[] = [];
+          
+          for (const postData of postsToCreate) {
+            const [newPost] = await tx.insert(posts).values({
+              tenantId,
+              userId: request.userId, // Use original requester
+              content: postData.content.trim(),
+              mediaUrls: postData.mediaUrls || [],
+              profileId: postData.profileId || null,
+              platform: postData.platform || null,
+              platforms: postData.platform ? [postData.platform] : null,
+              profileIds: postData.profileId ? [postData.profileId] : null,
+              batchId: batchId,
+              status: 'scheduled', // Auto-approved posts are scheduled
+              approvalStatus: 'approved', // Mark as approved
+              contentRequestId: request.id,
+              scheduledFor: postData.scheduledFor ? new Date(postData.scheduledFor) : null,
+            }).returning();
+            
+            createdPosts.push(newPost);
+          }
+          
+          // Update content request to mark as approved within transaction
+          await tx
+            .update(contentRequests)
+            .set({ 
+              status: 'approved',
+              generatedPostIds: createdPosts.map(p => p.id),
+              batchId: batchId,
+              updatedAt: new Date()
+            })
+            .where(eq(contentRequests.id, request.id));
+          
+          return { createdPosts };
+        });
+
+        return res.json({
+          success: true,
+          autoApproved: true,
+          created: {
+            posts: result.createdPosts.length,
+            approvals: 0
+          },
+          batchId,
+          posts: result.createdPosts
+        });
+      } else {
+        // MANUAL APPROVAL: Create post_approvals entries
+        const result = await db.transaction(async (tx) => {
+          const createdApprovals: any[] = [];
+          
+          for (const postData of postsToCreate) {
+            const [newApproval] = await tx.insert(postApprovals).values({
+              tenantId,
+              userId: request.userId, // Use original requester
+              content: postData.content.trim(),
+              mediaUrls: postData.mediaUrls || [],
+              profileId: postData.profileId || null,
+              platform: postData.platform || null,
+              scheduledFor: postData.scheduledFor ? new Date(postData.scheduledFor) : null,
+              approvalStatus: 'pending_approval',
+              contentRequestId: request.id,
+              batchId: batchId,
+            }).returning();
+            
+            createdApprovals.push(newApproval);
+          }
+          
+          // Update content request status within transaction
+          await tx
+            .update(contentRequests)
+            .set({ 
+              status: 'pending_approval',
+              batchId: batchId,
+              updatedAt: new Date()
+            })
+            .where(eq(contentRequests.id, request.id));
+          
+          return { createdApprovals };
+        });
+
+        return res.json({
+          success: true,
+          autoApproved: false,
+          created: {
+            posts: 0,
+            approvals: result.createdApprovals.length
+          },
+          batchId,
+          approvals: result.createdApprovals
+        });
+      }
+    } catch (error) {
+      console.error("Error creating posts from content request:", error);
+      res.status(500).json({ 
+        error: "Failed to create posts from content request",
+        details: error instanceof Error ? error.message : String(error)
+      });
     }
   });
 
