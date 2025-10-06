@@ -212,11 +212,23 @@ Implemented async AI content generation with status tracking and user feedback m
   - Shows progress updates via toast notifications
   - Populates generated content into composer on completion
   - Displays error messages from backend on failure
+  - Replaces Supabase real-time subscriptions with reliable HTTP polling
+- **Status Indicators**: Real-time status messages shown in AI dialog
+  - "Sending to AI..." - Initial request submission
+  - "AI is generating content..." - Processing state
+  - "Creating posts..." - Converting to posts/approvals
+  - Custom progress messages from n8n webhook updates
 - **User Feedback**: Toast notifications at each status change
   - "Generation Started" on submission
   - "Progress Update" when progressDetail changes
-  - "Post Generated!" on completion
+  - "Post Generated!" on completion (single post)
+  - "Posts Created!" with "View Calendar" button (batch, auto-approved)
+  - "Posts Ready for Review!" with "View Queue" button (batch, manual approval)
   - "Generation Failed" with error message on failure
+- **Navigation Assistance**: Action buttons in success toasts
+  - Batch posts (auto-approved): "View Calendar" button navigates to /calendar
+  - Batch posts (manual approval): "View Queue" button navigates to /approvals
+  - Automatically invalidates relevant query caches for fresh data display
 
 **Security:**
 - Webhook callback protected by shared secret verification

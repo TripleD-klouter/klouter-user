@@ -211,19 +211,25 @@ export function PostComposer() {
 
     let isActive = true;
     let pollCount = 0;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
     const maxPolls = 60; // 60 polls * 3 seconds = 3 minutes max
 
     const checkStatus = async () => {
-      if (!isActive || pollCount >= maxPolls) {
-        if (isActive && pollCount >= maxPolls) {
-          toast({
-            variant: "destructive",
-            title: "Generation Timeout",
-            description: "AI generation is taking longer than expected. Please check your Activity later.",
-          });
-          setActiveRequestId(null);
-          setShowAIDialog(false);
-        }
+      // Check if still active before doing any work
+      if (!isActive) {
+        return;
+      }
+
+      // Check if we've exceeded max polls
+      if (pollCount >= maxPolls) {
+        toast({
+          variant: "destructive",
+          title: "Generation Timeout",
+          description: "AI generation is taking longer than expected. Please check your Activity later.",
+        });
+        setActiveRequestId(null);
+        setShowAIDialog(false);
+        setGenerationStatus('');
         return;
       }
 
@@ -234,12 +240,22 @@ export function PostComposer() {
           headers: await getAuthHeaders(),
         });
 
+        // Check again after async operation
+        if (!isActive) {
+          return;
+        }
+
         if (!response.ok) {
           throw new Error('Failed to fetch request status');
         }
 
         const request = await response.json();
         console.log(`[AI Poll ${pollCount}] Status:`, request.status);
+
+        // Check again after async operation
+        if (!isActive) {
+          return;
+        }
 
         // Update status message
         if (request.status === 'pending') {
@@ -273,6 +289,12 @@ export function PostComposer() {
             setGenerationStatus('Creating posts...');
             try {
               const createRes = await apiRequest('POST', `/api/posts/create-from-request/${activeRequestId}`);
+              
+              // Check again after async operation
+              if (!isActive) {
+                return;
+              }
+              
               const result = await createRes.json();
               
               if (result.autoApproved) {
@@ -338,14 +360,27 @@ export function PostComposer() {
 
         // Continue polling if still pending/processing
         if (isActive && (request.status === 'pending' || request.status === 'processing')) {
-          setTimeout(checkStatus, 3000); // Poll every 3 seconds
+          // Clear any existing timeout before scheduling new one
+          if (timeoutId) {
+            clearTimeout(timeoutId);
+            timeoutId = null;
+          }
+          timeoutId = setTimeout(checkStatus, 3000);
         }
       } catch (error) {
         console.error('Error polling request status:', error);
-        // Continue polling on error
-        if (isActive) {
-          setTimeout(checkStatus, 3000);
+        
+        // Check if still active and haven't exceeded max retries
+        if (!isActive || pollCount >= maxPolls) {
+          return;
         }
+        
+        // Clear any existing timeout before scheduling new one
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        timeoutId = setTimeout(checkStatus, 3000);
       }
     };
 
@@ -354,8 +389,12 @@ export function PostComposer() {
 
     return () => {
       isActive = false;
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
     };
-  }, [activeRequestId, toast, queryClient]);
+  }, [activeRequestId, toast, queryClient, setLocation]);
 
   const handleAIGenerate = (preferences: AIPreferences) => {
     if (preferences.type === "single") {
