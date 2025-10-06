@@ -10,7 +10,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AIGenerateDialog, type AIPreferences } from "@/components/AIGenerateDialog";
-import { supabase } from "@/lib/supabase";
+
+// Helper to get auth headers
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  if (typeof window !== 'undefined' && window.Clerk?.session) {
+    try {
+      const token = await window.Clerk.session.getToken();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+    } catch (error) {
+      console.warn('Failed to get Clerk session token:', error);
+    }
+  }
+  return headers;
+}
 
 interface SocialAccount {
   id: string;
@@ -42,7 +57,6 @@ export function PostComposer() {
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const subscriptionRef = useRef<any>(null);
   
   // Fetch shared profiles (new connector/profile architecture)
   const { data: profilesData, isLoading: accountsLoading } = useQuery<{
@@ -185,133 +199,128 @@ export function PostComposer() {
     },
   });
 
-  // Real-time subscription to content requests
+  // Poll for content request status updates
   useEffect(() => {
     if (!activeRequestId) {
       return;
     }
 
     let isActive = true;
-    const timeoutId = setTimeout(() => {
-      if (isActive) {
-        toast({
-          variant: "destructive",
-          title: "Generation Timeout",
-          description: "AI generation is taking longer than expected. Please check your Activity later.",
-        });
-        setActiveRequestId(null);
-        setShowAIDialog(false);
-      }
-    }, 180000); // 3 minute timeout
+    let pollCount = 0;
+    const maxPolls = 60; // 60 polls * 3 seconds = 3 minutes max
 
-    const channel = supabase
-      .channel(`content-request-${activeRequestId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'content_requests',
-          filter: `id=eq.${activeRequestId}`,
-        },
-        (payload) => {
-          if (!isActive) return; // Guard against stale callbacks
-          
-          const request = payload.new as any;
-
-          // Handle progress updates
-          if (request.progress_detail && request.status === 'processing') {
-            toast({
-              title: "Progress Update",
-              description: request.progress_detail,
-            });
-          }
-
-          // Handle completion
-          if (request.status === 'completed' && request.content_data) {
-            const requestType = request.request_type || 'single';
-            
-            if (requestType === 'single') {
-              const content = request.content_data.text || request.content_data.content || "";
-              setPostText(content);
-              toast({
-                title: "Post Generated!",
-                description: "AI has created your post. Review and edit as needed.",
-              });
-            } else {
-              // Batch request - convert to posts or approvals via API
-              const count = Array.isArray(request.content_data) 
-                ? request.content_data.length 
-                : (request.content_data.count || 0);
-              
-              // Call API to create posts/approvals from content request
-              apiRequest('POST', `/api/posts/create-from-request/${activeRequestId}`)
-                .then(async (res) => {
-                  const result = await res.json();
-                  if (result.autoApproved) {
-                    toast({
-                      title: "Posts Created!",
-                      description: `${result.created.posts} posts have been scheduled. Check your calendar.`,
-                    });
-                  } else {
-                    toast({
-                      title: "Posts Ready for Review!",
-                      description: `${result.created.approvals} posts are waiting for approval. Check the Approval Queue.`,
-                    });
-                  }
-                  queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
-                  queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-                })
-                .catch((error) => {
-                  console.error('Error creating posts from request:', error);
-                  toast({
-                    variant: "destructive",
-                    title: "Creation Failed",
-                    description: "Failed to create posts from AI content. Please try again.",
-                  });
-                });
-            }
-            
-            setShowAIDialog(false);
-            setActiveRequestId(null);
-          }
-
-          // Handle failure
-          if (request.status === 'failed') {
-            const errorMessage = request.error_message || "The AI generation request failed. Please try again.";
-            toast({
-              variant: "destructive",
-              title: "Generation Failed",
-              description: errorMessage,
-            });
-            setShowAIDialog(false);
-            setActiveRequestId(null);
-          }
-        }
-      )
-      .subscribe((status, err) => {
-        if (err && isActive) {
-          console.error('Subscription error:', err);
+    const checkStatus = async () => {
+      if (!isActive || pollCount >= maxPolls) {
+        if (isActive && pollCount >= maxPolls) {
           toast({
             variant: "destructive",
-            title: "Connection Error",
-            description: "Lost connection to real-time updates. Please refresh the page.",
+            title: "Generation Timeout",
+            description: "AI generation is taking longer than expected. Please check your Activity later.",
           });
           setActiveRequestId(null);
           setShowAIDialog(false);
         }
-      });
+        return;
+      }
 
-    subscriptionRef.current = channel;
+      pollCount++;
+
+      try {
+        const response = await fetch(`/api/ai/requests/${activeRequestId}`, {
+          headers: await getAuthHeaders(),
+        });
+
+        if (!response.ok) {
+          throw new Error('Failed to fetch request status');
+        }
+
+        const request = await response.json();
+        console.log(`[AI Poll ${pollCount}] Status:`, request.status);
+
+        // Handle progress updates
+        if (request.progressDetail && request.status === 'processing') {
+          toast({
+            title: "Progress Update",
+            description: request.progressDetail,
+          });
+        }
+
+        // Handle completion
+        if (request.status === 'completed' && request.contentData) {
+          const requestType = request.requestType || 'single';
+          
+          if (requestType === 'single') {
+            const content = request.contentData.text || request.contentData.content || "";
+            setPostText(content);
+            toast({
+              title: "Post Generated!",
+              description: "AI has created your post. Review and edit as needed.",
+            });
+          } else {
+            // Batch request - convert to posts or approvals via API
+            try {
+              const createRes = await apiRequest('POST', `/api/posts/create-from-request/${activeRequestId}`);
+              const result = await createRes.json();
+              
+              if (result.autoApproved) {
+                toast({
+                  title: "Posts Created!",
+                  description: `${result.created.posts} posts have been scheduled. Check your calendar.`,
+                });
+              } else {
+                toast({
+                  title: "Posts Ready for Review!",
+                  description: `${result.created.approvals} posts are waiting for approval. Check the Approval Queue.`,
+                });
+              }
+              queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+            } catch (error) {
+              console.error('Error creating posts from request:', error);
+              toast({
+                variant: "destructive",
+                title: "Creation Failed",
+                description: "Failed to create posts from AI content. Please try again.",
+              });
+            }
+          }
+          
+          setShowAIDialog(false);
+          setActiveRequestId(null);
+          return; // Stop polling
+        }
+
+        // Handle failure
+        if (request.status === 'failed') {
+          const errorMessage = request.errorMessage || "The AI generation request failed. Please try again.";
+          toast({
+            variant: "destructive",
+            title: "Generation Failed",
+            description: errorMessage,
+          });
+          setShowAIDialog(false);
+          setActiveRequestId(null);
+          return; // Stop polling
+        }
+
+        // Continue polling if still pending/processing
+        if (isActive && (request.status === 'pending' || request.status === 'processing')) {
+          setTimeout(checkStatus, 3000); // Poll every 3 seconds
+        }
+      } catch (error) {
+        console.error('Error polling request status:', error);
+        // Continue polling on error
+        if (isActive) {
+          setTimeout(checkStatus, 3000);
+        }
+      }
+    };
+
+    // Start polling immediately
+    checkStatus();
 
     return () => {
       isActive = false;
-      clearTimeout(timeoutId);
-      if (subscriptionRef.current) {
-        subscriptionRef.current.unsubscribe().then(() => {
-          subscriptionRef.current = null;
-        });
-      }
     };
   }, [activeRequestId, toast, queryClient]);
 
