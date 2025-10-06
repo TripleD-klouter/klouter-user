@@ -14,6 +14,7 @@ interface AIGenerateDialogProps {
   onOpenChange: (open: boolean) => void;
   onGenerate: (preferences: AIPreferences) => void;
   isGenerating?: boolean;
+  generationStatus?: string;
 }
 
 export interface AIPreferences {
@@ -26,7 +27,7 @@ export interface AIPreferences {
   timeframe?: string;
 }
 
-export function AIGenerateDialog({ open, onOpenChange, onGenerate, isGenerating = false }: AIGenerateDialogProps) {
+export function AIGenerateDialog({ open, onOpenChange, onGenerate, isGenerating = false, generationStatus }: AIGenerateDialogProps) {
   const [generationType, setGenerationType] = useState<"single" | "batch">("single");
   const [topics, setTopics] = useState<string[]>([]);
   const [currentTopic, setCurrentTopic] = useState("");
@@ -328,7 +329,7 @@ export function AIGenerateDialog({ open, onOpenChange, onGenerate, isGenerating 
             {isGenerating ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Generating...
+                {generationStatus || "Generating..."}
               </>
             ) : (
               <>

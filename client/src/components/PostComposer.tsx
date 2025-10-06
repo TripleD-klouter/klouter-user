@@ -55,6 +55,7 @@ export function PostComposer() {
   const [isScheduling, setIsScheduling] = useState(false);
   const [showAIDialog, setShowAIDialog] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
+  const [generationStatus, setGenerationStatus] = useState<string>("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
@@ -175,6 +176,7 @@ export function PostComposer() {
         queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
         setShowAIDialog(false);
       } else if (data.status === "pending" && data.requestId) {
+        setGenerationStatus('Sending to AI...');
         toast({
           title: "Generation Started",
           description: "AI is generating your posts. This may take a moment...",
@@ -237,8 +239,16 @@ export function PostComposer() {
         const request = await response.json();
         console.log(`[AI Poll ${pollCount}] Status:`, request.status);
 
+        // Update status message
+        if (request.status === 'pending') {
+          setGenerationStatus('Sending to AI...');
+        } else if (request.status === 'processing') {
+          setGenerationStatus('AI is generating content...');
+        }
+
         // Handle progress updates
         if (request.progressDetail && request.status === 'processing') {
+          setGenerationStatus(request.progressDetail);
           toast({
             title: "Progress Update",
             description: request.progressDetail,
@@ -258,6 +268,7 @@ export function PostComposer() {
             });
           } else {
             // Batch request - convert to posts or approvals via API
+            setGenerationStatus('Creating posts...');
             try {
               const createRes = await apiRequest('POST', `/api/posts/create-from-request/${activeRequestId}`);
               const result = await createRes.json();
@@ -287,6 +298,7 @@ export function PostComposer() {
           
           setShowAIDialog(false);
           setActiveRequestId(null);
+          setGenerationStatus('');
           return; // Stop polling
         }
 
@@ -300,6 +312,7 @@ export function PostComposer() {
           });
           setShowAIDialog(false);
           setActiveRequestId(null);
+          setGenerationStatus('');
           return; // Stop polling
         }
 
@@ -643,7 +656,8 @@ export function PostComposer() {
         open={showAIDialog}
         onOpenChange={setShowAIDialog}
         onGenerate={handleAIGenerate}
-        isGenerating={generateSinglePostMutation.isPending || generateBatchPostsMutation.isPending}
+        isGenerating={generateSinglePostMutation.isPending || generateBatchPostsMutation.isPending || !!activeRequestId}
+        generationStatus={generationStatus}
       />
     </Card>
   );
