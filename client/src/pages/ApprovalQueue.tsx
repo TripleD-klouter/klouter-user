@@ -1,0 +1,503 @@
+import { useState, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock } from "lucide-react";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/lib/supabase";
+import { format } from "date-fns";
+
+const platformIcons = {
+  linkedin: { Icon: Linkedin, color: "text-blue-600" },
+  twitter: { Icon: Twitter, color: "text-gray-800 dark:text-gray-200" },
+  instagram: { Icon: Instagram, color: "text-pink-600" },
+  facebook: { Icon: Facebook, color: "text-blue-700" },
+  tiktok: { Icon: Video, color: "text-gray-900 dark:text-gray-100" },
+  threads: { Icon: MessageCircle, color: "text-gray-800 dark:text-gray-200" },
+};
+
+const statusVariants = {
+  pending_approval: { variant: "outline" as const, label: "Pending" },
+  approved: { variant: "default" as const, label: "Approved" },
+  rejected: { variant: "destructive" as const, label: "Rejected" },
+};
+
+interface Approval {
+  approval: {
+    id: string;
+    content: string;
+    mediaUrls: string[] | null;
+    platform: string;
+    scheduledFor: string | null;
+    approvalStatus: string;
+    batchId: string | null;
+    createdAt: string;
+    rejectionReason: string | null;
+  };
+  user: {
+    id: string;
+    firstName: string | null;
+    lastName: string | null;
+    email: string;
+  } | null;
+  profile: {
+    id: string;
+    profileName: string;
+    profileHandle: string | null;
+    avatarUrl: string | null;
+  } | null;
+}
+
+export default function ApprovalQueue() {
+  const [selectedTab, setSelectedTab] = useState("all");
+  const [editingApproval, setEditingApproval] = useState<Approval | null>(null);
+  const [editedContent, setEditedContent] = useState("");
+  const [rejectingApproval, setRejectingApproval] = useState<Approval | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const { toast } = useToast();
+
+  // Separate query for pending count (always unfiltered)
+  const { data: pendingData } = useQuery<{ approvals: Approval[] }>({
+    queryKey: ['/api/post-approvals', 'pending_approval'],
+    queryFn: () => fetch('/api/post-approvals?status=pending_approval').then(res => res.json()),
+  });
+
+  const { data: approvalsData, isLoading } = useQuery<{ approvals: Approval[] }>({
+    queryKey: ['/api/post-approvals', selectedTab !== 'all' ? selectedTab : undefined],
+    queryFn: () => {
+      const url = selectedTab !== 'all' 
+        ? `/api/post-approvals?status=${selectedTab}`
+        : '/api/post-approvals';
+      return fetch(url).then(res => res.json());
+    },
+  });
+
+  const approvals = approvalsData?.approvals || [];
+  const pendingCount = pendingData?.approvals?.length || 0;
+
+  useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    try {
+      channel = supabase
+        .channel('post_approvals_changes')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'post_approvals',
+          },
+          (payload) => {
+            console.log('Approval change received:', payload);
+            queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            console.log('Successfully subscribed to post_approvals changes');
+          } else if (status === 'CHANNEL_ERROR') {
+            console.error('Error subscribing to post_approvals channel');
+            toast({
+              variant: "destructive",
+              title: "Real-time subscription error",
+              description: "Unable to connect to real-time updates. Data will refresh on page reload.",
+            });
+          }
+        });
+    } catch (error) {
+      console.error('Supabase subscription error:', error);
+    }
+
+    return () => {
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [toast]);
+
+  const approveMutation = useMutation({
+    mutationFn: (approvalId: string) =>
+      apiRequest('PATCH', `/api/post-approvals/${approvalId}/approve`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      toast({
+        title: "Post approved",
+        description: "The post has been approved and created successfully.",
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Approval failed",
+        description: error.message || "Failed to approve post.",
+      });
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: ({ approvalId, reason }: { approvalId: string; reason: string }) =>
+      apiRequest('PATCH', `/api/post-approvals/${approvalId}/reject`, { reason }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      setRejectingApproval(null);
+      setRejectionReason("");
+      toast({
+        title: "Post rejected",
+        description: "The post has been rejected.",
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Rejection failed",
+        description: error.message || "Failed to reject post.",
+      });
+    },
+  });
+
+  const editMutation = useMutation({
+    mutationFn: ({ approvalId, content }: { approvalId: string; content: string }) =>
+      apiRequest('PATCH', `/api/post-approvals/${approvalId}`, { content }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      setEditingApproval(null);
+      setEditedContent("");
+      toast({
+        title: "Approval updated",
+        description: "The post content has been updated.",
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Update failed",
+        description: error.message || "Failed to update approval.",
+      });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (approvalId: string) =>
+      apiRequest('DELETE', `/api/post-approvals/${approvalId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      toast({
+        title: "Approval deleted",
+        description: "The approval has been removed.",
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Deletion failed",
+        description: error.message || "Failed to delete approval.",
+      });
+    },
+  });
+
+  const handleApprove = (approvalId: string) => {
+    approveMutation.mutate(approvalId);
+  };
+
+  const handleReject = () => {
+    if (!rejectingApproval || !rejectionReason.trim()) {
+      toast({
+        variant: "destructive",
+        title: "Rejection reason required",
+        description: "Please provide a reason for rejection.",
+      });
+      return;
+    }
+    rejectMutation.mutate({
+      approvalId: rejectingApproval.approval.id,
+      reason: rejectionReason,
+    });
+  };
+
+  const handleEdit = () => {
+    if (!editingApproval || !editedContent.trim()) {
+      toast({
+        variant: "destructive",
+        title: "Content required",
+        description: "Please provide content for the post.",
+      });
+      return;
+    }
+    editMutation.mutate({
+      approvalId: editingApproval.approval.id,
+      content: editedContent,
+    });
+  };
+
+  const handleDelete = (approvalId: string) => {
+    if (confirm("Are you sure you want to delete this approval? This action cannot be undone.")) {
+      deleteMutation.mutate(approvalId);
+    }
+  };
+
+  const openEditDialog = (approval: Approval) => {
+    setEditingApproval(approval);
+    setEditedContent(approval.approval.content);
+  };
+
+  const openRejectDialog = (approval: Approval) => {
+    setRejectingApproval(approval);
+    setRejectionReason("");
+  };
+
+  const renderApprovalCard = (item: Approval) => {
+    const { approval, user, profile } = item;
+    const platformKey = approval.platform as keyof typeof platformIcons;
+    const platformData = platformIcons[platformKey] || platformIcons.linkedin;
+    const PlatformIcon = platformData.Icon;
+    const statusData = statusVariants[approval.approvalStatus as keyof typeof statusVariants] || statusVariants.pending_approval;
+
+    return (
+      <Card key={approval.id} className="hover-elevate" data-testid={`card-approval-${approval.id}`}>
+        <CardHeader className="pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <PlatformIcon className={`${platformData.color} flex-shrink-0`} size={20} />
+              <div className="min-w-0 flex-1">
+                <CardTitle className="text-sm font-medium truncate" data-testid={`text-profile-${approval.id}`}>
+                  {profile?.profileName || "Unknown Profile"}
+                </CardTitle>
+                {profile?.profileHandle && (
+                  <CardDescription className="text-xs truncate">
+                    {profile.profileHandle}
+                  </CardDescription>
+                )}
+              </div>
+            </div>
+            <Badge variant={statusData.variant} className="flex-shrink-0" data-testid={`badge-status-${approval.id}`}>
+              {statusData.label}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="pb-3">
+          <p className="text-sm text-muted-foreground line-clamp-3" data-testid={`text-content-${approval.id}`}>
+            {approval.content.slice(0, 150)}
+            {approval.content.length > 150 && "..."}
+          </p>
+          {approval.scheduledFor && (
+            <div className="flex items-center gap-1 mt-2 text-xs text-muted-foreground">
+              <Clock size={14} />
+              <span data-testid={`text-scheduled-${approval.id}`}>
+                {format(new Date(approval.scheduledFor), "MMM d, yyyy 'at' h:mm a")}
+              </span>
+            </div>
+          )}
+          {user && (
+            <p className="text-xs text-muted-foreground mt-2">
+              By: {user.firstName && user.lastName ? `${user.firstName} ${user.lastName}` : user.email}
+            </p>
+          )}
+          {approval.rejectionReason && (
+            <div className="mt-2 p-2 bg-destructive/10 rounded text-xs text-destructive">
+              <strong>Rejection reason:</strong> {approval.rejectionReason}
+            </div>
+          )}
+        </CardContent>
+        <CardFooter className="flex gap-2 flex-wrap">
+          {approval.approvalStatus === 'pending_approval' && (
+            <>
+              <Button
+                size="sm"
+                onClick={() => handleApprove(approval.id)}
+                disabled={approveMutation.isPending}
+                data-testid={`button-approve-${approval.id}`}
+              >
+                <CheckCircle size={14} className="mr-1" />
+                Approve
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => openRejectDialog(item)}
+                disabled={rejectMutation.isPending}
+                data-testid={`button-reject-${approval.id}`}
+              >
+                <XCircle size={14} className="mr-1" />
+                Reject
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openEditDialog(item)}
+                disabled={editMutation.isPending}
+                data-testid={`button-edit-${approval.id}`}
+              >
+                <Edit size={14} className="mr-1" />
+                Edit
+              </Button>
+            </>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => handleDelete(approval.id)}
+            disabled={deleteMutation.isPending}
+            className="ml-auto"
+            data-testid={`button-delete-${approval.id}`}
+          >
+            <Trash2 size={14} />
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  };
+
+  const renderContent = () => {
+    if (isLoading) {
+      return (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i}>
+              <CardHeader>
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-3 w-1/2" />
+              </CardHeader>
+              <CardContent>
+                <Skeleton className="h-20 w-full" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      );
+    }
+
+    if (approvals.length === 0) {
+      return (
+        <Card className="p-8">
+          <div className="text-center">
+            <h3 className="text-lg font-semibold mb-2" data-testid="text-empty-state">
+              No approvals found
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {selectedTab === 'all'
+                ? "There are no post approvals yet."
+                : `There are no ${selectedTab.replace('_', ' ')} approvals.`}
+            </p>
+          </div>
+        </Card>
+      );
+    }
+
+    return (
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {approvals.map(renderApprovalCard)}
+      </div>
+    );
+  };
+
+  return (
+    <div className="h-full overflow-auto p-6">
+      <div className="max-w-7xl mx-auto space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold" data-testid="text-page-title">
+              Approval Queue
+            </h1>
+            <p className="text-muted-foreground mt-1">
+              Review and manage posts awaiting approval
+            </p>
+          </div>
+          {pendingCount > 0 && (
+            <Badge variant="default" className="text-lg px-4 py-2" data-testid="badge-pending-count">
+              {pendingCount} Pending
+            </Badge>
+          )}
+        </div>
+
+        <Tabs value={selectedTab} onValueChange={setSelectedTab} data-testid="tabs-filter">
+          <TabsList>
+            <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
+            <TabsTrigger value="pending_approval" data-testid="tab-pending">Pending</TabsTrigger>
+            <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
+            <TabsTrigger value="rejected" data-testid="tab-rejected">Rejected</TabsTrigger>
+          </TabsList>
+          <TabsContent value={selectedTab} className="mt-6">
+            {renderContent()}
+          </TabsContent>
+        </Tabs>
+      </div>
+
+      <Dialog open={!!editingApproval} onOpenChange={(open) => !open && setEditingApproval(null)}>
+        <DialogContent data-testid="dialog-edit">
+          <DialogHeader>
+            <DialogTitle>Edit Approval Content</DialogTitle>
+            <DialogDescription>
+              Make changes to the post content. The approval status will remain pending.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="content">Post Content</Label>
+              <Textarea
+                id="content"
+                value={editedContent}
+                onChange={(e) => setEditedContent(e.target.value)}
+                rows={8}
+                placeholder="Enter post content..."
+                data-testid="textarea-edit-content"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingApproval(null)} data-testid="button-cancel-edit">
+              Cancel
+            </Button>
+            <Button onClick={handleEdit} disabled={editMutation.isPending} data-testid="button-save-edit">
+              {editMutation.isPending ? "Saving..." : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!rejectingApproval} onOpenChange={(open) => !open && setRejectingApproval(null)}>
+        <DialogContent data-testid="dialog-reject">
+          <DialogHeader>
+            <DialogTitle>Reject Post</DialogTitle>
+            <DialogDescription>
+              Please provide a reason for rejecting this post.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="reason">Rejection Reason</Label>
+              <Textarea
+                id="reason"
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                rows={4}
+                placeholder="Enter reason for rejection..."
+                data-testid="textarea-rejection-reason"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectingApproval(null)} data-testid="button-cancel-reject">
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleReject}
+              disabled={rejectMutation.isPending}
+              data-testid="button-confirm-reject"
+            >
+              {rejectMutation.isPending ? "Rejecting..." : "Reject Post"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

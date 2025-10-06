@@ -23,7 +23,8 @@ import {
   Link2,
   Share2,
   Video,
-  MessageCircle
+  MessageCircle,
+  CheckCircle
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
@@ -40,6 +41,7 @@ const mainNavItems = [
   { title: "Compose", url: "/compose", icon: PenTool },
   { title: "Calendar", url: "/calendar", icon: Calendar },
   { title: "Analytics", url: "/analytics", icon: BarChart3 },
+  { title: "Approvals", url: "/approvals", icon: CheckCircle },
   { title: "Team", url: "/team", icon: Users },
 ];
 

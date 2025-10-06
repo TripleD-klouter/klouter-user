@@ -1591,6 +1591,309 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Post Approval Management Endpoints
+  
+  // GET /api/post-approvals - List all post approvals for tenant
+  app.get("/api/post-approvals", authenticateClerk, async (req, res) => {
+    try {
+      const { status } = req.query;
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Build query with tenant isolation and optional status filter
+      const whereConditions = status && typeof status === 'string'
+        ? and(
+            eq(postApprovals.tenantId, tenantId),
+            eq(postApprovals.approvalStatus, status)
+          )
+        : eq(postApprovals.tenantId, tenantId);
+      
+      const approvals = await db
+        .select({
+          approval: postApprovals,
+          user: users,
+          profile: socialProfiles,
+        })
+        .from(postApprovals)
+        .leftJoin(users, eq(postApprovals.userId, users.id))
+        .leftJoin(socialProfiles, eq(postApprovals.profileId, socialProfiles.id))
+        .where(whereConditions)
+        .orderBy(sql`${postApprovals.createdAt} DESC`);
+      
+      res.json({ approvals });
+    } catch (error) {
+      console.error("Error fetching post approvals:", error);
+      res.status(500).json({ error: "Failed to fetch post approvals" });
+    }
+  });
+
+  // GET /api/post-approvals/:id - Get single approval
+  app.get("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Fetch approval with tenant isolation
+      const approval = await db
+        .select({
+          approval: postApprovals,
+          user: users,
+          profile: socialProfiles,
+        })
+        .from(postApprovals)
+        .leftJoin(users, eq(postApprovals.userId, users.id))
+        .leftJoin(socialProfiles, eq(postApprovals.profileId, socialProfiles.id))
+        .where(
+          and(
+            eq(postApprovals.id, id),
+            eq(postApprovals.tenantId, tenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!approval.length) {
+        return res.status(404).json({ error: "Approval not found" });
+      }
+      
+      res.json({ approval: approval[0] });
+    } catch (error) {
+      console.error("Error fetching post approval:", error);
+      res.status(500).json({ error: "Failed to fetch post approval" });
+    }
+  });
+
+  // PATCH /api/post-approvals/:id/approve - Approve post
+  app.patch("/api/post-approvals/:id/approve", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Fetch approval with tenant isolation
+      const approval = await db
+        .select()
+        .from(postApprovals)
+        .where(
+          and(
+            eq(postApprovals.id, id),
+            eq(postApprovals.tenantId, tenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!approval.length) {
+        return res.status(404).json({ error: "Approval not found" });
+      }
+      
+      const approvalData = approval[0];
+      
+      // Create post from approval
+      const newPost = await db.insert(posts).values({
+        tenantId,
+        userId: approvalData.userId,
+        content: approvalData.content,
+        mediaUrls: approvalData.mediaUrls,
+        profileId: approvalData.profileId,
+        platform: approvalData.platform,
+        scheduledFor: approvalData.scheduledFor,
+        status: approvalData.scheduledFor ? 'scheduled' : 'draft',
+        approvalStatus: 'approved',
+        contentRequestId: approvalData.contentRequestId,
+        batchId: approvalData.batchId,
+      }).returning();
+      
+      // Update approval status
+      await db
+        .update(postApprovals)
+        .set({
+          approvalStatus: 'approved',
+          approverId: req.user!.id,
+          approvedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(postApprovals.id, id));
+      
+      res.json({ 
+        success: true, 
+        post: newPost[0],
+        message: "Post approved and created successfully"
+      });
+    } catch (error) {
+      console.error("Error approving post:", error);
+      res.status(500).json({ error: "Failed to approve post" });
+    }
+  });
+
+  // PATCH /api/post-approvals/:id/reject - Reject post
+  app.patch("/api/post-approvals/:id/reject", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { reason } = req.body;
+      
+      if (!reason || typeof reason !== 'string') {
+        return res.status(400).json({ error: "Rejection reason is required" });
+      }
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Verify approval exists and belongs to tenant
+      const approval = await db
+        .select()
+        .from(postApprovals)
+        .where(
+          and(
+            eq(postApprovals.id, id),
+            eq(postApprovals.tenantId, tenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!approval.length) {
+        return res.status(404).json({ error: "Approval not found" });
+      }
+      
+      // Update approval status
+      await db
+        .update(postApprovals)
+        .set({
+          approvalStatus: 'rejected',
+          rejectionReason: reason,
+          approverId: req.user!.id,
+          updatedAt: new Date(),
+        })
+        .where(eq(postApprovals.id, id));
+      
+      res.json({ 
+        success: true,
+        message: "Post rejected successfully"
+      });
+    } catch (error) {
+      console.error("Error rejecting post:", error);
+      res.status(500).json({ error: "Failed to reject post" });
+    }
+  });
+
+  // PATCH /api/post-approvals/:id - Edit approval content
+  app.patch("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { content, mediaUrls, scheduledFor } = req.body;
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Verify approval exists and belongs to tenant
+      const approval = await db
+        .select()
+        .from(postApprovals)
+        .where(
+          and(
+            eq(postApprovals.id, id),
+            eq(postApprovals.tenantId, tenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!approval.length) {
+        return res.status(404).json({ error: "Approval not found" });
+      }
+      
+      // Build update object
+      const updates: any = {
+        updatedAt: new Date(),
+        approvalStatus: 'pending_approval', // Keep as pending after edit
+      };
+      
+      if (content !== undefined) updates.content = content;
+      if (mediaUrls !== undefined) updates.mediaUrls = mediaUrls;
+      if (scheduledFor !== undefined) {
+        updates.scheduledFor = scheduledFor ? new Date(scheduledFor) : null;
+      }
+      
+      // Update approval
+      const updatedApproval = await db
+        .update(postApprovals)
+        .set(updates)
+        .where(eq(postApprovals.id, id))
+        .returning();
+      
+      res.json({ 
+        success: true,
+        approval: updatedApproval[0],
+        message: "Approval updated successfully"
+      });
+    } catch (error) {
+      console.error("Error updating approval:", error);
+      res.status(500).json({ error: "Failed to update approval" });
+    }
+  });
+
+  // DELETE /api/post-approvals/:id - Delete approval
+  app.delete("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Verify approval exists and belongs to tenant
+      const approval = await db
+        .select()
+        .from(postApprovals)
+        .where(
+          and(
+            eq(postApprovals.id, id),
+            eq(postApprovals.tenantId, tenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!approval.length) {
+        return res.status(404).json({ error: "Approval not found" });
+      }
+      
+      // Delete approval
+      await db.delete(postApprovals).where(eq(postApprovals.id, id));
+      
+      res.json({ 
+        success: true,
+        message: "Approval deleted successfully"
+      });
+    } catch (error) {
+      console.error("Error deleting approval:", error);
+      res.status(500).json({ error: "Failed to delete approval" });
+    }
+  });
+
   // Billing and subscription management
   app.post("/api/billing/create-checkout-session", authenticateClerk, async (req, res) => {
     try {

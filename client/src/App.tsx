@@ -19,6 +19,7 @@ import Billing from "@/pages/Billing";
 import Onboarding from "@/pages/Onboarding";
 import AcceptInvite from "@/pages/AcceptInvite";
 import Welcome from "@/pages/Welcome";
+import ApprovalQueue from "@/pages/ApprovalQueue";
 import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn } from "@clerk/clerk-react";
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/compose" component={Compose} />
       <Route path="/calendar" component={Calendar} />
       <Route path="/analytics" component={Analytics} />
+      <Route path="/approvals" component={ApprovalQueue} />
       <Route path="/team" component={Team} />
       <Route path="/settings" component={Settings} />
       <Route path="/accounts/:platform" component={SocialAccounts} />
