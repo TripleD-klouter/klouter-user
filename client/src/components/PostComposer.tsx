@@ -239,15 +239,37 @@ export function PostComposer() {
                 description: "AI has created your post. Review and edit as needed.",
               });
             } else {
+              // Batch request - convert to posts or approvals via API
               const count = Array.isArray(request.content_data) 
                 ? request.content_data.length 
                 : (request.content_data.count || 0);
-              toast({
-                title: "Posts Generated!",
-                description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
-              });
-              queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
-              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+              
+              // Call API to create posts/approvals from content request
+              apiRequest('POST', `/api/posts/create-from-request/${activeRequestId}`)
+                .then(async (res) => {
+                  const result = await res.json();
+                  if (result.autoApproved) {
+                    toast({
+                      title: "Posts Created!",
+                      description: `${result.created.posts} posts have been scheduled. Check your calendar.`,
+                    });
+                  } else {
+                    toast({
+                      title: "Posts Ready for Review!",
+                      description: `${result.created.approvals} posts are waiting for approval. Check the Approval Queue.`,
+                    });
+                  }
+                  queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+                  queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+                })
+                .catch((error) => {
+                  console.error('Error creating posts from request:', error);
+                  toast({
+                    variant: "destructive",
+                    title: "Creation Failed",
+                    description: "Failed to create posts from AI content. Please try again.",
+                  });
+                });
             }
             
             setShowAIDialog(false);

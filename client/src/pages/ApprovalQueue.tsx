@@ -65,18 +65,13 @@ export default function ApprovalQueue() {
 
   // Separate query for pending count (always unfiltered)
   const { data: pendingData } = useQuery<{ approvals: Approval[] }>({
-    queryKey: ['/api/post-approvals', 'pending_approval'],
-    queryFn: () => fetch('/api/post-approvals?status=pending_approval').then(res => res.json()),
+    queryKey: ['/api/post-approvals?status=pending_approval'],
   });
 
   const { data: approvalsData, isLoading } = useQuery<{ approvals: Approval[] }>({
-    queryKey: ['/api/post-approvals', selectedTab !== 'all' ? selectedTab : undefined],
-    queryFn: () => {
-      const url = selectedTab !== 'all' 
-        ? `/api/post-approvals?status=${selectedTab}`
-        : '/api/post-approvals';
-      return fetch(url).then(res => res.json());
-    },
+    queryKey: selectedTab !== 'all' 
+      ? [`/api/post-approvals?status=${selectedTab}`]
+      : ['/api/post-approvals'],
   });
 
   const approvals = approvalsData?.approvals || [];
