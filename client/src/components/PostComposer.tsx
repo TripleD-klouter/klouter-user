@@ -5,11 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Calendar, Clock, Image as ImageIcon, Send, Loader2, Sparkles } from "lucide-react";
 import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AIGenerateDialog, type AIPreferences } from "@/components/AIGenerateDialog";
+import { supabase } from "@/lib/supabase";
 
 interface SocialAccount {
   id: string;
@@ -38,8 +39,10 @@ export function PostComposer() {
   const [scheduledTime, setScheduledTime] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
   const [showAIDialog, setShowAIDialog] = useState(false);
+  const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const subscriptionRef = useRef<any>(null);
   
   // Fetch shared profiles (new connector/profile architecture)
   const { data: profilesData, isLoading: accountsLoading } = useQuery<{
@@ -116,7 +119,7 @@ export function PostComposer() {
           title: "Generation Started",
           description: "AI is generating your post. This may take a moment...",
         });
-        pollRequestStatus(data.requestId, "single");
+        setActiveRequestId(data.requestId);
       } else {
         toast({
           variant: "destructive",
@@ -162,7 +165,7 @@ export function PostComposer() {
           title: "Generation Started",
           description: "AI is generating your posts. This may take a moment...",
         });
-        pollRequestStatus(data.requestId, "batch");
+        setActiveRequestId(data.requestId);
       } else {
         toast({
           variant: "destructive",
@@ -182,84 +185,80 @@ export function PostComposer() {
     },
   });
 
-  // Poll request status for async generation
-  const pollRequestStatus = async (requestId: string, type: "single" | "batch") => {
-    const maxAttempts = 60; // 60 attempts with 3s interval = 3 minutes max
-    let attempts = 0;
-    let lastProgressMessage = "";
+  // Real-time subscription to content requests
+  useEffect(() => {
+    if (!activeRequestId) return;
 
-    const poll = async () => {
-      try {
-        const response = await apiRequest('GET', `/api/ai/requests/${requestId}`);
-        const request = await response.json();
+    const channel = supabase
+      .channel(`content-request-${activeRequestId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'content_requests',
+          filter: `id=eq.${activeRequestId}`,
+        },
+        (payload) => {
+          const request = payload.new as any;
 
-        // Show progress updates if message changed
-        if (request.progressDetail && request.progressDetail !== lastProgressMessage) {
-          lastProgressMessage = request.progressDetail;
-          toast({
-            title: "Progress Update",
-            description: request.progressDetail,
-          });
-        }
-
-        // Handle completion
-        if (request.status === "completed" && request.contentData) {
-          if (type === "single") {
-            const content = request.contentData.text || request.contentData.content || "";
-            setPostText(content);
+          // Handle progress updates
+          if (request.progress_detail && request.status === 'processing') {
             toast({
-              title: "Post Generated!",
-              description: "AI has created your post. Review and edit as needed.",
+              title: "Progress Update",
+              description: request.progress_detail,
             });
-          } else {
-            const count = Array.isArray(request.contentData) ? request.contentData.length : (request.contentData.count || 0);
-            toast({
-              title: "Posts Generated!",
-              description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
-            });
-            queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
           }
-          setShowAIDialog(false);
-          return;
-        }
-        
-        // Handle failure
-        if (request.status === "failed") {
-          const errorMessage = request.errorMessage || "The AI generation request failed. Please try again.";
-          toast({
-            variant: "destructive",
-            title: "Generation Failed",
-            description: errorMessage,
-          });
-          setShowAIDialog(false);
-          return;
-        }
-        
-        // Continue polling if still processing
-        if ((request.status === "pending" || request.status === "processing") && attempts < maxAttempts) {
-          attempts++;
-          setTimeout(poll, 3000); // Poll every 3 seconds
-        } else if (attempts >= maxAttempts) {
-          toast({
-            variant: "destructive",
-            title: "Generation Timeout",
-            description: "AI generation is taking longer than expected. Please check the Generation Activity panel later.",
-          });
-          setShowAIDialog(false);
-        }
-      } catch (error) {
-        console.error('Error polling request status:', error);
-        toast({
-          variant: "destructive",
-          title: "Polling Error",
-          description: "Failed to check generation status. Please try again.",
-        });
-        setShowAIDialog(false);
-      }
-    };
 
-    poll();
-  };
+          // Handle completion
+          if (request.status === 'completed' && request.content_data) {
+            const requestType = request.request_type || 'single';
+            
+            if (requestType === 'single') {
+              const content = request.content_data.text || request.content_data.content || "";
+              setPostText(content);
+              toast({
+                title: "Post Generated!",
+                description: "AI has created your post. Review and edit as needed.",
+              });
+            } else {
+              const count = Array.isArray(request.content_data) 
+                ? request.content_data.length 
+                : (request.content_data.count || 0);
+              toast({
+                title: "Posts Generated!",
+                description: `AI created ${count} posts. Check your calendar to review and schedule them.`,
+              });
+              queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+            }
+            
+            setShowAIDialog(false);
+            setActiveRequestId(null);
+            channel.unsubscribe();
+          }
+
+          // Handle failure
+          if (request.status === 'failed') {
+            const errorMessage = request.error_message || "The AI generation request failed. Please try again.";
+            toast({
+              variant: "destructive",
+              title: "Generation Failed",
+              description: errorMessage,
+            });
+            setShowAIDialog(false);
+            setActiveRequestId(null);
+            channel.unsubscribe();
+          }
+        }
+      )
+      .subscribe();
+
+    subscriptionRef.current = channel;
+
+    return () => {
+      channel.unsubscribe();
+    };
+  }, [activeRequestId, toast, queryClient, setPostText, setShowAIDialog]);
 
   const handleAIGenerate = (preferences: AIPreferences) => {
     if (preferences.type === "single") {
