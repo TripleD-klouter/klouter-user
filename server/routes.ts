@@ -46,6 +46,12 @@ import {
 import { createClerkClient } from "@clerk/backend";
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
 import { resolveProfilesToConnectors, groupByPlatform } from './profileResolver';
+import { 
+  calculatePerformanceScore, 
+  extractTopics, 
+  determineContentType,
+  getIndustryBenchmark 
+} from './services/performanceScoring';
 
 // Initialize Clerk client for server-side operations
 const clerkClient = createClerkClient({ 
@@ -88,7 +94,7 @@ import {
 } from './objectStorage';
 import { ObjectPermission } from './objectAcl';
 import { db } from './db';
-import { eq, and, or, isNull, sql } from 'drizzle-orm';
+import { eq, and, or, isNull, sql, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { registerConnectorRoutes } from './connectorRoutes';
 
@@ -2407,6 +2413,120 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching platform performance:", error);
       res.status(500).json({ error: "Failed to fetch platform performance" });
+    }
+  });
+
+  // Calculate performance scores for posts
+  app.post("/api/analytics/calculate-performance", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { postIds, recalculateAll } = req.body;
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get tenant for industry benchmark
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      const industryBenchmark = getIndustryBenchmark(tenant[0].industry);
+
+      // Determine which posts to process
+      let postsToProcess;
+      if (recalculateAll) {
+        // Get all published posts for tenant
+        postsToProcess = await db
+          .select()
+          .from(posts)
+          .where(and(
+            eq(posts.tenantId, tenantId),
+            eq(posts.status, "published")
+          ));
+      } else if (postIds && Array.isArray(postIds)) {
+        // Get specific posts by IDs
+        postsToProcess = await db
+          .select()
+          .from(posts)
+          .where(and(
+            eq(posts.tenantId, tenantId),
+            inArray(posts.id, postIds)
+          ));
+      } else {
+        return res.status(400).json({ error: "Must provide postIds array or recalculateAll flag" });
+      }
+
+      // Calculate performance for each post
+      const results = [];
+      for (const post of postsToProcess) {
+        try {
+          // Calculate performance score
+          const performanceScore = calculatePerformanceScore(post, industryBenchmark);
+          
+          // Extract topics
+          const topicsExtracted = extractTopics(post.content);
+          
+          // Determine content type
+          const contentType = determineContentType(post.content);
+          
+          // Calculate engagement rate
+          const engagement = post.engagement as any;
+          let engagementRate = 0;
+          if (engagement?.impressions && engagement.impressions > 0) {
+            const totalEngagement = 
+              (engagement.engagement?.likes || 0) +
+              (engagement.engagement?.comments || 0) +
+              (engagement.engagement?.shares || 0);
+            engagementRate = totalEngagement / engagement.impressions;
+          }
+
+          // Update post with calculated metrics
+          await db.update(posts)
+            .set({
+              performanceScore: performanceScore.toString(),
+              engagementRate: engagementRate.toString(),
+              topicsExtracted,
+              industryTag: tenant[0].industry,
+              contentType,
+              updatedAt: new Date(),
+            })
+            .where(eq(posts.id, post.id));
+
+          results.push({
+            postId: post.id,
+            performanceScore,
+            engagementRate,
+            topicsExtracted,
+            contentType,
+            success: true
+          });
+        } catch (error: any) {
+          results.push({
+            postId: post.id,
+            success: false,
+            error: error.message
+          });
+        }
+      }
+
+      res.json({
+        message: `Processed ${results.length} posts`,
+        results,
+        successCount: results.filter(r => r.success).length,
+        failureCount: results.filter(r => !r.success).length
+      });
+    } catch (error) {
+      console.error("Error calculating performance:", error);
+      res.status(500).json({ error: "Failed to calculate performance" });
     }
   });
 
