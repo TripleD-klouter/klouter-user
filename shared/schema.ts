@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, unique, uuid, inet } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, unique, uuid, inet, decimal } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -38,6 +38,11 @@ export const tenants = pgTable("tenants", {
   stripeCustomerId: text("stripe_customer_id"),
   clerkOrgId: varchar("clerk_org_id").unique(), // Clerk organization ID
   autoApproveAIPosts: boolean("auto_approve_ai_posts").notNull().default(true), // Auto-approve AI-generated posts
+  
+  // AI Learning & Privacy Controls
+  shareDataForAILearning: boolean("share_data_for_ai_learning").notNull().default(false), // Opt-in for cross-tenant learning
+  anonymizedDataSharing: boolean("anonymized_data_sharing").notNull().default(true), // How data is shared
+  
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
@@ -226,6 +231,13 @@ export const posts = pgTable("posts", {
   publishedAt: timestamp("published_at"),
   engagement: jsonb("engagement"), // likes, shares, comments, views per platform
   postResults: jsonb("post_results"), // platform-specific post IDs and results
+  
+  // Performance & AI Learning Fields
+  performanceScore: decimal("performance_score", { precision: 5, scale: 2 }), // 0-100 calculated performance score
+  engagementRate: decimal("engagement_rate", { precision: 8, scale: 6 }), // engagement/impressions ratio
+  topicsExtracted: text("topics_extracted").array(), // AI-extracted topics for learning
+  industryTag: text("industry_tag"), // Derived from tenant.industry
+  contentType: text("content_type"), // question, tip, announcement, story, how-to, etc.
   // New scheduler fields
   processingAttempts: integer("processing_attempts").default(0),
   maxAttempts: integer("max_attempts").default(5),
@@ -342,6 +354,24 @@ export const postApprovals = pgTable("post_approvals", {
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
+
+// Post Performance Metrics table - Aggregated industry/platform benchmarks for AI learning
+export const postPerformanceMetrics = pgTable("post_performance_metrics", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  industry: text("industry").notNull(), // Industry category
+  platform: text("platform").notNull(), // linkedin, twitter, instagram, facebook
+  topic: text("topic"), // Optional topic filter
+  contentType: text("content_type"), // question, tip, announcement, etc.
+  avgEngagementRate: decimal("avg_engagement_rate", { precision: 8, scale: 6 }), // Average engagement across posts
+  avgImpressions: integer("avg_impressions"), // Average impressions
+  avgPerformanceScore: decimal("avg_performance_score", { precision: 5, scale: 2 }), // Average 0-100 score
+  sampleSize: integer("sample_size").notNull().default(0), // Number of posts in this aggregate
+  topPerformingPatterns: jsonb("top_performing_patterns"), // { "hasQuestion": true, "avgLength": 150 }
+  lastUpdated: timestamp("last_updated").notNull().default(sql`now()`),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+}, (table) => ({
+  uniqueMetric: unique().on(table.industry, table.platform, table.topic, table.contentType),
+}));
 
 // Compliance and Audit System Tables
 
@@ -589,6 +619,18 @@ export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
   approvalStatus: approvalStatusEnum.optional(),
 });
 
+export const insertPostPerformanceMetricsSchema = createInsertSchema(postPerformanceMetrics).pick({
+  industry: true,
+  platform: true,
+  topic: true,
+  contentType: true,
+  avgEngagementRate: true,
+  avgImpressions: true,
+  avgPerformanceScore: true,
+  sampleSize: true,
+  topPerformingPatterns: true,
+});
+
 export const insertAuditEventSchema = createInsertSchema(auditEvents).pick({
   userId: true,
   eventType: true,
@@ -638,6 +680,7 @@ export const updateFeatureSchema = insertFeatureSchema.partial();
 export const updateRoleFeatureSchema = insertRoleFeatureSchema.partial();
 export const updateContentRequestSchema = insertContentRequestSchema.partial();
 export const updatePostApprovalSchema = insertPostApprovalSchema.partial();
+export const updatePostPerformanceMetricsSchema = insertPostPerformanceMetricsSchema.partial();
 export const updateAuditEventSchema = insertAuditEventSchema.partial();
 export const updateUserConsentSchema = insertUserConsentSchema.partial();
 export const updateSubscriptionQuotaSchema = insertSubscriptionQuotaSchema.partial();
@@ -707,6 +750,10 @@ export type UpdateContentRequest = z.infer<typeof updateContentRequestSchema>;
 export type InsertPostApproval = z.infer<typeof insertPostApprovalSchema>;
 export type PostApproval = typeof postApprovals.$inferSelect;
 export type UpdatePostApproval = z.infer<typeof updatePostApprovalSchema>;
+
+export type InsertPostPerformanceMetrics = z.infer<typeof insertPostPerformanceMetricsSchema>;
+export type PostPerformanceMetrics = typeof postPerformanceMetrics.$inferSelect;
+export type UpdatePostPerformanceMetrics = z.infer<typeof updatePostPerformanceMetricsSchema>;
 
 // Compliance and Audit System Types
 export type InsertAuditEvent = z.infer<typeof insertAuditEventSchema>;
