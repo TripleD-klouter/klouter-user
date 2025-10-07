@@ -25,6 +25,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useUser } from "@clerk/clerk-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PostDetailModal } from "@/components/PostDetailModal";
+import { IndustryInsights } from "@/components/IndustryInsights";
 import type { Post as PostType } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 
@@ -163,9 +164,9 @@ export default function PostHistory() {
   }
 
   return (
-    <div className="container mx-auto p-6 space-y-6">
+    <div className="container mx-auto p-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-3xl font-bold" data-testid="heading-post-history">Post History</h1>
           <p className="text-muted-foreground">View all your posts and their performance</p>
@@ -183,8 +184,11 @@ export default function PostHistory() {
         </Tabs>
       </div>
 
-      {/* Stats Dashboard */}
-      <div className="grid gap-4 md:grid-cols-3">
+      {/* Main Layout: Content + Sidebar */}
+      <div className="grid gap-6 lg:grid-cols-[1fr_350px]">
+        <div className="space-y-6">
+          {/* Stats Dashboard */}
+          <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Posts</CardTitle>
@@ -227,10 +231,10 @@ export default function PostHistory() {
             </p>
           </CardContent>
         </Card>
-      </div>
+          </div>
 
-      {/* Filters */}
-      <Card>
+          {/* Filters */}
+          <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Filter className="h-5 w-5" />
@@ -288,10 +292,10 @@ export default function PostHistory() {
             </Select>
           </div>
         </CardContent>
-      </Card>
+          </Card>
 
-      {/* Posts List */}
-      <div className="space-y-4">
+          {/* Posts List */}
+          <div className="space-y-4">
         {filteredPosts.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12">
@@ -375,6 +379,13 @@ export default function PostHistory() {
             </Card>
           ))
         )}
+          </div>
+        </div>
+
+        {/* Industry Insights Sidebar */}
+        <div className="lg:sticky lg:top-6 lg:self-start">
+          <IndustryInsights />
+        </div>
       </div>
 
       {/* Post Detail Modal */}
