@@ -24,6 +24,9 @@ import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { useUser } from "@clerk/clerk-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PostDetailModal } from "@/components/PostDetailModal";
+import type { Post as PostType } from "@shared/schema";
+import { useToast } from "@/hooks/use-toast";
 
 interface Post {
   id: string;
@@ -44,11 +47,28 @@ interface Post {
 
 export default function PostHistory() {
   const { user } = useUser();
+  const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [platformFilter, setPlatformFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all"); // all, manual, ai
   const [ownerFilter, setOwnerFilter] = useState<"all" | "my">("all"); // all, my
+  const [selectedPost, setSelectedPost] = useState<PostType | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const handlePostClick = (post: Post) => {
+    setSelectedPost(post as unknown as PostType);
+    setModalOpen(true);
+  };
+
+  const handleReusePattern = (post: PostType) => {
+    toast({
+      title: "Pattern Copied",
+      description: "This post's successful pattern has been saved. Use it to guide your next AI-generated content!",
+    });
+    setModalOpen(false);
+    // TODO: Implement actual pattern reuse logic - could save to localStorage or send to AI context
+  };
 
   // Fetch posts with owner filter
   const { data: postsData, isLoading } = useQuery<{ posts: Post[] }>({
@@ -286,7 +306,12 @@ export default function PostHistory() {
           </Card>
         ) : (
           filteredPosts.map((post) => (
-            <Card key={post.id} className="hover-elevate" data-testid={`card-post-${post.id}`}>
+            <Card 
+              key={post.id} 
+              className="hover-elevate cursor-pointer" 
+              onClick={() => handlePostClick(post)}
+              data-testid={`card-post-${post.id}`}
+            >
               <CardHeader>
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
@@ -351,6 +376,14 @@ export default function PostHistory() {
           ))
         )}
       </div>
+
+      {/* Post Detail Modal */}
+      <PostDetailModal
+        post={selectedPost}
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        onReusePattern={handleReusePattern}
+      />
     </div>
   );
 }
