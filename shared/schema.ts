@@ -40,8 +40,7 @@ export const tenants = pgTable("tenants", {
   autoApproveAIPosts: boolean("auto_approve_ai_posts").notNull().default(true), // Auto-approve AI-generated posts
   
   // AI Learning & Privacy Controls
-  shareDataForAILearning: boolean("share_data_for_ai_learning").notNull().default(false), // Opt-in for cross-tenant learning
-  anonymizedDataSharing: boolean("anonymized_data_sharing").notNull().default(true), // How data is shared
+  shareDataForAILearning: boolean("share_data_for_ai_learning").notNull().default(false), // Opt-in for cross-tenant learning (data always anonymized)
   
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),

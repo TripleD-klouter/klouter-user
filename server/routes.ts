@@ -52,6 +52,11 @@ import {
   determineContentType,
   getIndustryBenchmark 
 } from './services/performanceScoring';
+import { 
+  anonymizePosts,
+  extractContentPatterns,
+  type AnonymizedPost
+} from './services/dataAnonymization';
 
 // Initialize Clerk client for server-side operations
 const clerkClient = createClerkClient({ 
@@ -1206,6 +1211,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Post management
+  // GET /api/posts - Fetch all posts for current user's tenant with optional owner filter
+  app.get("/api/posts", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's current tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const tenantId = user[0].currentTenantId;
+      const { owner } = req.query; // 'all' or 'my'
+
+      // Build query conditions
+      const conditions = [eq(posts.tenantId, tenantId)];
+      
+      // If owner filter is 'my', only show current user's posts
+      if (owner === 'my') {
+        conditions.push(eq(posts.userId, userId));
+      }
+
+      const allPosts = await db
+        .select()
+        .from(posts)
+        .where(and(...conditions))
+        .orderBy(sql`${posts.createdAt} DESC`)
+        .limit(500);
+
+      res.json({ posts: allPosts });
+    } catch (error) {
+      console.error("Error fetching posts:", error);
+      res.status(500).json({ error: "Failed to fetch posts" });
+    }
+  });
+
   app.get("/api/posts/:userId", authenticateClerk, authorizeUser, async (req, res) => {
     try {
       const { userId } = req.params;
@@ -2527,6 +2571,388 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error calculating performance:", error);
       res.status(500).json({ error: "Failed to calculate performance" });
+    }
+  });
+
+  // ============================================================================
+  // AI LEARNING API ENDPOINTS (for n8n context-aware generation)
+  // ============================================================================
+
+  // Get learning context for AI content generation
+  app.get("/api/ai/learning/context", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { industry, topics, platform } = req.query;
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get tenant details
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      const tenantIndustry = industry as string || tenant[0].industry || 'default';
+      const requestedTopics = topics ? (Array.isArray(topics) ? topics : [topics]) : [];
+
+      // Get tenant's own post history (only if opted in to AI learning)
+      let tenantPosts: Post[] = [];
+      let tenantTopPosts: Post[] = [];
+      let tenantBottomPosts: Post[] = [];
+      let avgEngagement = 0;
+
+      if (tenant[0].shareDataForAILearning) {
+        const tenantConditions = [
+          eq(posts.tenantId, tenantId),
+          eq(posts.status, "published"),
+          sql`${posts.performanceScore} IS NOT NULL`
+        ];
+
+        if (platform) {
+          tenantConditions.push(eq(posts.platform, platform as string));
+        }
+
+        tenantPosts = await db
+          .select()
+          .from(posts)
+          .where(and(...tenantConditions))
+          .limit(50);
+
+        // Calculate tenant stats
+        tenantTopPosts = tenantPosts
+          .filter(p => p.performanceScore)
+          .sort((a, b) => {
+            const scoreA = parseFloat(a.performanceScore as string || '0');
+            const scoreB = parseFloat(b.performanceScore as string || '0');
+            return scoreB - scoreA;
+          })
+          .slice(0, 5);
+
+        tenantBottomPosts = tenantPosts
+          .filter(p => p.performanceScore)
+          .sort((a, b) => {
+            const scoreA = parseFloat(a.performanceScore as string || '0');
+            const scoreB = parseFloat(b.performanceScore as string || '0');
+            return scoreA - scoreB;
+          })
+          .slice(0, 5);
+
+        avgEngagement = tenantPosts.length > 0
+          ? tenantPosts.reduce((sum, p) => sum + parseFloat(p.engagementRate as string || '0'), 0) / tenantPosts.length
+          : 0;
+      }
+
+      // Get cross-tenant insights (only from tenants that opted in)
+      const sharedTenants = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.shareDataForAILearning, true));
+
+      const sharedTenantIds = sharedTenants.map(t => t.id);
+
+      let crossTenantPosts: Post[] = [];
+      if (sharedTenantIds.length > 0) {
+        const crossTenantConditions = [
+          inArray(posts.tenantId, sharedTenantIds),
+          eq(posts.status, "published"),
+          sql`${posts.performanceScore} IS NOT NULL`
+        ];
+
+        if (tenantIndustry) {
+          crossTenantConditions.push(eq(posts.industryTag, tenantIndustry));
+        }
+
+        crossTenantPosts = await db
+          .select()
+          .from(posts)
+          .where(and(...crossTenantConditions))
+          .limit(100);
+      }
+
+      // Anonymize cross-tenant posts
+      const anonymizedCrossTenant = anonymizePosts(crossTenantPosts);
+
+      // Extract patterns from cross-tenant data
+      const crossTenantPatterns = extractContentPatterns(crossTenantPosts);
+
+      // Calculate industry benchmarks
+      const industryAvgEngagement = crossTenantPosts.length > 0
+        ? crossTenantPosts.reduce((sum, p) => sum + parseFloat(p.engagementRate as string || '0'), 0) / crossTenantPosts.length
+        : 0;
+
+      // Identify best topics from cross-tenant data
+      const topicPerformance: { [key: string]: { count: number; totalScore: number } } = {};
+      crossTenantPosts.forEach(post => {
+        if (post.topicsExtracted && post.performanceScore) {
+          const score = parseFloat(post.performanceScore as string);
+          post.topicsExtracted.forEach(topic => {
+            if (!topicPerformance[topic]) {
+              topicPerformance[topic] = { count: 0, totalScore: 0 };
+            }
+            topicPerformance[topic].count++;
+            topicPerformance[topic].totalScore += score;
+          });
+        }
+      });
+
+      const bestTopics = Object.entries(topicPerformance)
+        .map(([topic, data]) => ({
+          topic,
+          avgScore: data.totalScore / data.count,
+          count: data.count
+        }))
+        .sort((a, b) => b.avgScore - a.avgScore)
+        .slice(0, 10);
+
+      res.json({
+        tenantHistory: {
+          topPosts: tenantTopPosts.map(p => ({
+            content: p.content.substring(0, 200),
+            performanceScore: parseFloat(p.performanceScore as string || '0'),
+            topics: p.topicsExtracted,
+            contentType: p.contentType
+          })),
+          bottomPosts: tenantBottomPosts.map(p => ({
+            content: p.content.substring(0, 200),
+            performanceScore: parseFloat(p.performanceScore as string || '0'),
+            topics: p.topicsExtracted,
+            contentType: p.contentType
+          })),
+          averageEngagement: avgEngagement,
+          bestTopics: tenantPosts
+            .filter(p => p.topicsExtracted && p.performanceScore)
+            .flatMap(p => p.topicsExtracted || [])
+            .reduce((acc: { [key: string]: number }, topic) => {
+              acc[topic] = (acc[topic] || 0) + 1;
+              return acc;
+            }, {}),
+        },
+        industryBenchmarks: {
+          avgEngagementRate: industryAvgEngagement,
+          topPerformingPatterns: crossTenantPatterns,
+          exampleWinners: anonymizedCrossTenant
+            .sort((a, b) => (b.performanceScore || 0) - (a.performanceScore || 0))
+            .slice(0, 5)
+            .map(p => ({
+              content: p.content.substring(0, 200),
+              score: p.performanceScore,
+              pattern: p.contentType
+            })),
+          bestTopics
+        },
+        sampleSize: {
+          tenant: tenantPosts.length,
+          crossTenant: crossTenantPosts.length,
+          sharedTenants: sharedTenantIds.length
+        }
+      });
+    } catch (error) {
+      console.error("Error fetching learning context:", error);
+      res.status(500).json({ error: "Failed to fetch learning context" });
+    }
+  });
+
+  // Get top performing posts (filtered)
+  app.get("/api/ai/learning/top-performers", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { industry, platform, topic, minScore = '70', limit = '10' } = req.query;
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      // Get tenants that shared data for AI learning
+      const sharedTenants = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.shareDataForAILearning, true));
+
+      const sharedTenantIds = sharedTenants.map(t => t.id);
+
+      // Only query posts from tenants that opted in
+      if (sharedTenantIds.length === 0) {
+        return res.json({ posts: [] });
+      }
+
+      // Build query conditions
+      const conditions = [
+        inArray(posts.tenantId, sharedTenantIds),
+        eq(posts.status, "published"),
+        sql`${posts.performanceScore}::decimal >= ${parseFloat(minScore as string)}`
+      ];
+
+      if (industry) {
+        conditions.push(eq(posts.industryTag, industry as string));
+      }
+
+      if (platform) {
+        conditions.push(eq(posts.platform, platform as string));
+      }
+
+      // Get top performers
+      const topPosts = await db
+        .select()
+        .from(posts)
+        .where(and(...conditions))
+        .orderBy(sql`${posts.performanceScore}::decimal DESC`)
+        .limit(parseInt(limit as string));
+
+      // Filter by topic if provided
+      let filteredPosts = topPosts;
+      if (topic) {
+        filteredPosts = topPosts.filter(p => 
+          p.topicsExtracted?.includes(topic as string)
+        );
+      }
+
+      // Anonymize posts before returning
+      const anonymizedPosts = anonymizePosts(filteredPosts);
+
+      res.json({
+        posts: anonymizedPosts.map(post => ({
+          content: post.content.substring(0, 200),
+          performanceScore: parseFloat(post.performanceScore as string || '0'),
+          engagement: post.engagement,
+          topics: post.topicsExtracted,
+          platform: post.platform,
+          contentType: post.contentType,
+          publishedAt: post.publishedAt,
+          isAnonymized: true
+        }))
+      });
+    } catch (error) {
+      console.error("Error fetching top performers:", error);
+      res.status(500).json({ error: "Failed to fetch top performers" });
+    }
+  });
+
+  // Get industry insights and patterns
+  app.get("/api/ai/learning/insights", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { industry, platform } = req.query;
+
+      // Get tenants that shared data for AI learning
+      const sharedTenants = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.shareDataForAILearning, true));
+
+      const sharedTenantIds = sharedTenants.map(t => t.id);
+
+      // Only analyze posts from tenants that opted in
+      if (sharedTenantIds.length === 0) {
+        return res.json({
+          insights: [],
+          benchmarks: {
+            avgImpressions: 0,
+            avgEngagementRate: 0,
+            avgScore: 0,
+            topDecileScore: 0
+          },
+          patterns: {},
+          sampleSize: 0
+        });
+      }
+
+      // Get posts for analysis
+      const conditions = [
+        inArray(posts.tenantId, sharedTenantIds),
+        eq(posts.status, "published")
+      ];
+
+      if (industry) {
+        conditions.push(eq(posts.industryTag, industry as string));
+      }
+
+      if (platform) {
+        conditions.push(eq(posts.platform, platform as string));
+      }
+
+      const relevantPosts = await db
+        .select()
+        .from(posts)
+        .where(and(...conditions))
+        .limit(500);
+
+      // Extract patterns
+      const patterns = extractContentPatterns(relevantPosts);
+
+      // Calculate benchmarks
+      const validPosts = relevantPosts.filter(p => p.performanceScore && p.engagement);
+      const avgImpressions = validPosts.length > 0
+        ? validPosts.reduce((sum, p) => {
+            const eng = p.engagement as any;
+            return sum + (eng?.impressions || 0);
+          }, 0) / validPosts.length
+        : 0;
+
+      const avgEngagementRate = validPosts.length > 0
+        ? validPosts.reduce((sum, p) => sum + parseFloat(p.engagementRate as string || '0'), 0) / validPosts.length
+        : 0;
+
+      const avgScore = validPosts.length > 0
+        ? validPosts.reduce((sum, p) => sum + parseFloat(p.performanceScore as string || '0'), 0) / validPosts.length
+        : 0;
+
+      // Top 10% threshold
+      const sortedScores = validPosts
+        .map(p => parseFloat(p.performanceScore as string || '0'))
+        .sort((a, b) => b - a);
+      const topDecileIndex = Math.floor(sortedScores.length * 0.1);
+      const topDecileScore = sortedScores[topDecileIndex] || 0;
+
+      // Generate insights
+      const insights = [];
+
+      if (patterns.hasQuestion.avgScore > avgScore * 1.2) {
+        insights.push(`Posts with questions get ${Math.round((patterns.hasQuestion.avgScore / avgScore - 1) * 100)}% more engagement`);
+      }
+
+      if (patterns.hasNumbers.avgScore > avgScore * 1.2) {
+        insights.push(`Posts with numbers/stats get ${Math.round((patterns.hasNumbers.avgScore / avgScore - 1) * 100)}% more engagement`);
+      }
+
+      if (patterns.optimalLength) {
+        insights.push(`Optimal length: ${patterns.optimalLength.min}-${patterns.optimalLength.max} characters`);
+      }
+
+      res.json({
+        industry: industry || 'all',
+        platform: platform || 'all',
+        insights,
+        benchmarks: {
+          avgImpressions: Math.round(avgImpressions),
+          avgEngagementRate: parseFloat(avgEngagementRate.toFixed(4)),
+          avgPerformanceScore: parseFloat(avgScore.toFixed(2)),
+          topDecileScore: parseFloat(topDecileScore.toFixed(2))
+        },
+        patterns,
+        sampleSize: relevantPosts.length
+      });
+    } catch (error) {
+      console.error("Error fetching insights:", error);
+      res.status(500).json({ error: "Failed to fetch insights" });
     }
   });
 
