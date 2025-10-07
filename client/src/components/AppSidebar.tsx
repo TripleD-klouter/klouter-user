@@ -15,6 +15,7 @@ import {
   BarChart3, 
   CreditCard, 
   Settings, 
+  Shield,
   Linkedin, 
   Twitter, 
   Instagram, 
@@ -50,6 +51,7 @@ const mainNavItems = [
 const accountNavItems = [
   { title: "Billing", url: "/billing", icon: CreditCard },
   { title: "Settings", url: "/settings", icon: Settings },
+  { title: "Privacy", url: "/privacy", icon: Shield },
 ];
 
 const socialPlatforms = [

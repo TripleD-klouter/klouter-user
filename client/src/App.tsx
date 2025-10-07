@@ -21,6 +21,7 @@ import AcceptInvite from "@/pages/AcceptInvite";
 import Welcome from "@/pages/Welcome";
 import ApprovalQueue from "@/pages/ApprovalQueue";
 import PostHistory from "@/pages/PostHistory";
+import PrivacySettings from "@/pages/PrivacySettings";
 import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn } from "@clerk/clerk-react";
@@ -37,6 +38,7 @@ function Router() {
       <Route path="/approvals" component={ApprovalQueue} />
       <Route path="/team" component={Team} />
       <Route path="/settings" component={Settings} />
+      <Route path="/privacy" component={PrivacySettings} />
       <Route path="/accounts/:platform" component={SocialAccounts} />
       <Route path="/my-connectors" component={MyConnectors} />
       <Route path="/shared-profiles" component={SharedProfiles} />

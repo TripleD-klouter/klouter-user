@@ -437,6 +437,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const updateSettingsSchema = z.object({
         autoApproveAIPosts: z.boolean().optional(),
+        shareDataForAILearning: z.boolean().optional(),
       });
 
       const validatedData = updateSettingsSchema.parse(req.body);
@@ -461,7 +462,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      res.json({ autoApproveAIPosts: updatedTenants[0].autoApproveAIPosts });
+      res.json({ 
+        autoApproveAIPosts: updatedTenants[0].autoApproveAIPosts,
+        shareDataForAILearning: updatedTenants[0].shareDataForAILearning
+      });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: "Invalid request body", details: error.errors });
@@ -2827,9 +2831,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         posts: anonymizedPosts.map(post => ({
           content: post.content.substring(0, 200),
-          performanceScore: parseFloat(post.performanceScore as string || '0'),
+          performanceScore: post.performanceScore || 0,
           engagement: post.engagement,
-          topics: post.topicsExtracted,
+          topics: post.topics,
           platform: post.platform,
           contentType: post.contentType,
           publishedAt: post.publishedAt,
