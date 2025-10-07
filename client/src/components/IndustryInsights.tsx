@@ -42,8 +42,7 @@ export function IndustryInsights({ industry, platform, className }: IndustryInsi
   if (platform) queryParams.append('platform', platform);
 
   const { data, isLoading } = useQuery<InsightsData>({
-    queryKey: ['/api/ai/learning/insights', { industry, platform }],
-    queryFn: () => fetch(`/api/ai/learning/insights?${queryParams}`).then(res => res.json()),
+    queryKey: [`/api/ai/learning/insights?${queryParams}`],
   });
 
   const formatNumber = (num: number) => {
@@ -93,7 +92,7 @@ export function IndustryInsights({ industry, platform, className }: IndustryInsi
     );
   }
 
-  if (!data || data.sampleSize === 0) {
+  if (!data || data.sampleSize === 0 || !data.patterns) {
     return (
       <Card className={className} data-testid="card-industry-insights-empty">
         <CardHeader>
@@ -114,7 +113,7 @@ export function IndustryInsights({ industry, platform, className }: IndustryInsi
     );
   }
 
-  const topPatterns = Object.entries(data.patterns)
+  const topPatterns = Object.entries(data.patterns || {})
     .filter(([_, value]) => value.count > 0)
     .sort((a, b) => b[1].avgScore - a[1].avgScore)
     .slice(0, 5);

@@ -73,8 +73,7 @@ export default function PostHistory() {
 
   // Fetch posts with owner filter
   const { data: postsData, isLoading } = useQuery<{ posts: Post[] }>({
-    queryKey: ['/api/posts', { owner: ownerFilter }],
-    queryFn: () => fetch(`/api/posts?owner=${ownerFilter}`).then(res => res.json()),
+    queryKey: [`/api/posts?owner=${ownerFilter}`],
   });
 
   const posts = postsData?.posts || [];
