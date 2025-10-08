@@ -4,11 +4,15 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useState, useEffect } from "react";
+import type { BrandProfile } from "@shared/schema";
 
 export default function Settings() {
   const { user } = useUser();
@@ -18,6 +22,63 @@ export default function Settings() {
   const { data: tenantSettings, isLoading: settingsLoading } = useQuery<{ autoApproveAIPosts: boolean }>({
     queryKey: ['/api/settings/tenant'],
   });
+
+  // Fetch brand profile
+  const brandProfileQuery = useQuery<BrandProfile>({
+    queryKey: ['/api/brand-profiles'],
+    retry: (failureCount, error: any) => {
+      // Don't retry on 403 (Forbidden) or 404 errors
+      // Error message format is "STATUS: message" from throwIfResNotOk
+      if (error instanceof Error && (error.message.startsWith('403:') || error.message.startsWith('404:'))) {
+        return false;
+      }
+      return failureCount < 3;
+    },
+  });
+
+  const { data: brandProfile, isLoading: brandProfileLoading } = brandProfileQuery;
+
+  // Check if user has permission to manage brand profile
+  // Show only if query status is 'success' OR if error is 404 (profile not created yet)
+  // Hide during loading/error states except for 404
+  const errorStatus = brandProfileQuery.error instanceof Error 
+    ? parseInt(brandProfileQuery.error.message.split(':')[0]) 
+    : null;
+  const hasPermission = brandProfileQuery.status === 'success' || errorStatus === 404;
+
+  // Brand profile state
+  const [websiteUrl, setWebsiteUrl] = useState('');
+  const [brandVoiceSummary, setBrandVoiceSummary] = useState('');
+  const [toneTraits, setToneTraits] = useState<string[]>([]);
+  const [targetAudience, setTargetAudience] = useState('');
+  const [industries, setIndustries] = useState<string[]>([]);
+  const [topics, setTopics] = useState<string[]>([]);
+  const [brandKeywords, setBrandKeywords] = useState<string[]>([]);
+  const [communicationGoals, setCommunicationGoals] = useState<string[]>([]);
+  const [additionalContext, setAdditionalContext] = useState('');
+  const [brandDocumentUrls, setBrandDocumentUrls] = useState<string[]>([]);
+  
+  // Temporary input states for arrays
+  const [newIndustry, setNewIndustry] = useState('');
+  const [newTopic, setNewTopic] = useState('');
+  const [newKeyword, setNewKeyword] = useState('');
+  const [newDocumentUrl, setNewDocumentUrl] = useState('');
+
+  // Initialize brand profile form when data is loaded
+  useEffect(() => {
+    if (brandProfile) {
+      setWebsiteUrl(brandProfile.websiteUrl || '');
+      setBrandVoiceSummary(brandProfile.brandVoiceSummary || '');
+      setToneTraits(brandProfile.toneTraits || []);
+      setTargetAudience(brandProfile.targetAudience || '');
+      setIndustries(brandProfile.industries || []);
+      setTopics(brandProfile.topics || []);
+      setBrandKeywords(brandProfile.brandKeywords || []);
+      setCommunicationGoals(brandProfile.communicationGoals || []);
+      setAdditionalContext(brandProfile.additionalContext || '');
+      setBrandDocumentUrls(brandProfile.brandDocumentUrls || []);
+    }
+  }, [brandProfile]);
 
   // Mutation to update tenant settings
   const updateSettingsMutation = useMutation({
@@ -43,6 +104,77 @@ export default function Settings() {
 
   const handleAutoApproveToggle = (checked: boolean) => {
     updateSettingsMutation.mutate({ autoApproveAIPosts: checked });
+  };
+
+  // Mutation to update brand profile
+  const updateBrandProfileMutation = useMutation({
+    mutationFn: async (data: Partial<BrandProfile>) => {
+      const response = await apiRequest('PATCH', '/api/brand-profiles', data);
+      return await response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/brand-profiles'] });
+      toast({
+        title: "Brand profile updated",
+        description: "Your brand profile has been saved successfully.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to update brand profile. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleSaveBrandProfile = () => {
+    updateBrandProfileMutation.mutate({
+      websiteUrl: websiteUrl || null,
+      brandVoiceSummary: brandVoiceSummary || null,
+      toneTraits,
+      targetAudience: targetAudience || null,
+      industries,
+      topics,
+      brandKeywords,
+      communicationGoals,
+      additionalContext: additionalContext || null,
+      brandDocumentUrls,
+    });
+  };
+
+  const handleToggleToneTrait = (trait: string) => {
+    setToneTraits(prev => 
+      prev.includes(trait) ? prev.filter(t => t !== trait) : [...prev, trait]
+    );
+  };
+
+  const handleAddIndustry = () => {
+    if (newIndustry.trim()) {
+      setIndustries(prev => [...prev, newIndustry.trim()]);
+      setNewIndustry('');
+    }
+  };
+
+  const handleAddTopic = () => {
+    if (newTopic.trim()) {
+      setTopics(prev => [...prev, newTopic.trim()]);
+      setNewTopic('');
+    }
+  };
+
+  const handleAddKeyword = () => {
+    if (newKeyword.trim()) {
+      setBrandKeywords(prev => [...prev, newKeyword.trim()]);
+      setNewKeyword('');
+    }
+  };
+
+  const handleAddDocumentUrl = () => {
+    if (newDocumentUrl.trim()) {
+      setBrandDocumentUrls(prev => [...prev, newDocumentUrl.trim()]);
+      setNewDocumentUrl('');
+    }
   };
 
   return (
@@ -86,6 +218,268 @@ export default function Settings() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Brand Profile Settings - Only show for admins */}
+        {hasPermission && <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center space-x-2">
+              <Briefcase className="h-5 w-5" />
+              <span>Brand Profile</span>
+            </CardTitle>
+            <CardDescription>
+              Manage your brand voice, industry topics, and marketing resources
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {/* Website URL */}
+            <div>
+              <Label htmlFor="website-url">Website URL</Label>
+              <Input
+                id="website-url"
+                type="url"
+                placeholder="https://example.com"
+                value={websiteUrl}
+                onChange={(e) => setWebsiteUrl(e.target.value)}
+                disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                data-testid="input-website-url"
+              />
+            </div>
+
+            <Separator />
+
+            {/* Brand Voice Summary */}
+            <div>
+              <Label htmlFor="brand-voice-summary">Brand Voice Summary</Label>
+              <Textarea
+                id="brand-voice-summary"
+                placeholder="Describe your brand's unique voice and personality..."
+                value={brandVoiceSummary}
+                onChange={(e) => setBrandVoiceSummary(e.target.value)}
+                disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                rows={3}
+                data-testid="textarea-brand-voice-summary"
+              />
+            </div>
+
+            <Separator />
+
+            {/* Tone Traits */}
+            <div>
+              <Label>Tone Traits</Label>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {['Professional', 'Friendly', 'Authoritative', 'Casual', 'Inspirational', 'Educational'].map(trait => (
+                  <Badge
+                    key={trait}
+                    variant={toneTraits.includes(trait) ? 'default' : 'outline'}
+                    className="cursor-pointer"
+                    onClick={() => handleToggleToneTrait(trait)}
+                    data-testid={`badge-tone-${trait.toLowerCase()}`}
+                  >
+                    {trait}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Target Audience */}
+            <div>
+              <Label htmlFor="target-audience">Target Audience</Label>
+              <Input
+                id="target-audience"
+                placeholder="e.g., Small business owners, Tech professionals..."
+                value={targetAudience}
+                onChange={(e) => setTargetAudience(e.target.value)}
+                disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                data-testid="input-target-audience"
+              />
+            </div>
+
+            <Separator />
+
+            {/* Industries */}
+            <div>
+              <Label>Industries</Label>
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {industries.map((industry, index) => (
+                    <Badge key={index} variant="secondary" data-testid={`badge-industry-${index}`}>
+                      {industry}
+                      <X
+                        className="ml-1 h-3 w-3 cursor-pointer"
+                        onClick={() => setIndustries(prev => prev.filter((_, i) => i !== index))}
+                      />
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Add industry..."
+                    value={newIndustry}
+                    onChange={(e) => setNewIndustry(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddIndustry())}
+                    disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                    data-testid="input-new-industry"
+                  />
+                  <Button 
+                    size="icon" 
+                    variant="outline" 
+                    onClick={handleAddIndustry}
+                    disabled={!newIndustry.trim()}
+                    data-testid="button-add-industry"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Topics */}
+            <div>
+              <Label>Topics</Label>
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {topics.map((topic, index) => (
+                    <Badge key={index} variant="secondary" data-testid={`badge-topic-${index}`}>
+                      {topic}
+                      <X
+                        className="ml-1 h-3 w-3 cursor-pointer"
+                        onClick={() => setTopics(prev => prev.filter((_, i) => i !== index))}
+                      />
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Add topic..."
+                    value={newTopic}
+                    onChange={(e) => setNewTopic(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddTopic())}
+                    disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                    data-testid="input-new-topic"
+                  />
+                  <Button 
+                    size="icon" 
+                    variant="outline" 
+                    onClick={handleAddTopic}
+                    disabled={!newTopic.trim()}
+                    data-testid="button-add-topic"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Keywords */}
+            <div>
+              <Label>Brand Keywords</Label>
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {brandKeywords.map((keyword, index) => (
+                    <Badge key={index} variant="secondary" data-testid={`badge-keyword-${index}`}>
+                      {keyword}
+                      <X
+                        className="ml-1 h-3 w-3 cursor-pointer"
+                        onClick={() => setBrandKeywords(prev => prev.filter((_, i) => i !== index))}
+                      />
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Add keyword..."
+                    value={newKeyword}
+                    onChange={(e) => setNewKeyword(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddKeyword())}
+                    disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                    data-testid="input-new-keyword"
+                  />
+                  <Button 
+                    size="icon" 
+                    variant="outline" 
+                    onClick={handleAddKeyword}
+                    disabled={!newKeyword.trim()}
+                    data-testid="button-add-keyword"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Additional Context */}
+            <div>
+              <Label htmlFor="additional-context">Additional Context</Label>
+              <Textarea
+                id="additional-context"
+                placeholder="Any additional brand information or guidelines..."
+                value={additionalContext}
+                onChange={(e) => setAdditionalContext(e.target.value)}
+                disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                rows={3}
+                data-testid="textarea-additional-context"
+              />
+            </div>
+
+            <Separator />
+
+            {/* Brand Document URLs */}
+            <div>
+              <Label>Brand Document URLs</Label>
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {brandDocumentUrls.map((url, index) => (
+                    <Badge key={index} variant="secondary" data-testid={`badge-document-${index}`}>
+                      {url.length > 30 ? url.substring(0, 30) + '...' : url}
+                      <X
+                        className="ml-1 h-3 w-3 cursor-pointer"
+                        onClick={() => setBrandDocumentUrls(prev => prev.filter((_, i) => i !== index))}
+                      />
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    type="url"
+                    placeholder="Add document URL..."
+                    value={newDocumentUrl}
+                    onChange={(e) => setNewDocumentUrl(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddDocumentUrl())}
+                    disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                    data-testid="input-new-document-url"
+                  />
+                  <Button 
+                    size="icon" 
+                    variant="outline" 
+                    onClick={handleAddDocumentUrl}
+                    disabled={!newDocumentUrl.trim()}
+                    data-testid="button-add-document-url"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-4">
+              <Button
+                onClick={handleSaveBrandProfile}
+                disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
+                data-testid="button-save-brand-profile"
+              >
+                {updateBrandProfileMutation.isPending ? "Saving..." : "Save Brand Profile"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>}
 
         {/* Profile Settings */}
         <Card>

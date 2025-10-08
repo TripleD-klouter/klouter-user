@@ -490,6 +490,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
+      // Check if user is admin or tenant_admin
+      const userRole = await db
+        .select({ roleKey: roles.roleKey })
+        .from(tenantUsers)
+        .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+        .where(
+          and(
+            eq(tenantUsers.userId, req.user!.id),
+            eq(tenantUsers.tenantId, user[0].currentTenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!userRole.length || !['admin', 'tenant_admin'].includes(userRole[0].roleKey)) {
+        return res.status(403).json({ error: "Only administrators can access brand profiles" });
+      }
+      
       const brandProfile = await storage.getBrandProfile(user[0].currentTenantId);
       
       if (!brandProfile) {
@@ -551,6 +568,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
       if (!user.length || !user[0].currentTenantId) {
         return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      // Check if user is admin or tenant_admin
+      const userRole = await db
+        .select({ roleKey: roles.roleKey })
+        .from(tenantUsers)
+        .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+        .where(
+          and(
+            eq(tenantUsers.userId, req.user!.id),
+            eq(tenantUsers.tenantId, user[0].currentTenantId)
+          )
+        )
+        .limit(1);
+      
+      if (!userRole.length || !['admin', 'tenant_admin'].includes(userRole[0].roleKey)) {
+        return res.status(403).json({ error: "Only administrators can update brand profiles" });
       }
       
       // Validate request body
