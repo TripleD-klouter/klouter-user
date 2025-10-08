@@ -1,0 +1,28 @@
+Workflow: Build Brand Profile
+Goal:
+Analyze a user’s website to automatically generate their brand voice and industry/topic profile, then store it for future use.
+📥 Inputs
+website_url (string, required) – the user’s website to analyze
+user_profile_key (string, required) – unique ID linking data to the user
+🔄 Process
+Receive the website URL and user profile key.
+Send the website to Firecrawl with the prompt below.
+Firecrawl returns:
+Suggested brand voice (style, tone, key phrases)
+Detected industries and topics
+Store these results in the database associated with the user_profile_key.
+📤 Outputs
+user_profile_key – same as input, used for reference
+brand_voice – structured object with tone/style details
+brand_industries_topics – list of identified industries and key topics
+🔥 Firecrawl Prompt Template
+Use the following prompt when sending the website content to Firecrawl.
+This ensures consistent, structured, and developer-friendly results:
+{ "task": "Analyze brand website content and extract profile details.", "instructions": "Analyze the full content of the provided website and return a structured JSON object with the following fields:", "fields": { "brand_voice": { "description": "Describe the overall communication style and tone of the brand in 1–2 sentences.", "tone_traits": "List 3–5 descriptive tone traits (e.g., authoritative, playful, professional, bold).", "keywords": "List 5–10 recurring words or phrases that define the brand’s messaging." }, "industries": "List 3–5 industries or market segments the brand appears to operate in (e.g., SaaS, FinTech, Healthcare).", "topics": "List 5–10 key topics or themes the brand frequently communicates about." }, "output_format": "JSON", "example_output": { "brand_voice": { "summary": "Confident, innovative, and customer-focused messaging with a forward-looking tone.", "tone_traits": ["authoritative", "optimistic", "data-driven", "visionary"], "keywords": ["automation", "process intelligence", "document AI", "digital transformation"] }, "industries": ["Software", "Enterprise SaaS", "Financial Services"], "topics": ["AI", "Intelligent Automation", "Business Efficiency", "Workflow Transformation"] }
+}
+✅ Success Criteria:
+Firecrawl returns structured voice, tone, industries, and topics.
+Data is stored and linked to the correct user_profile_key.
+Downstream workflows can reliably access this brand profile for personalization tasks.
+
+Here’s the cleaned-up, developer-ready workflow for Generate User Posts, written in the same simple, structured style as the previous one:
