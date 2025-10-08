@@ -16,7 +16,10 @@ import {
   CheckCircle,
   Circle,
   ArrowRight,
-  ArrowLeft
+  ArrowLeft,
+  Globe,
+  Lightbulb,
+  FileText
 } from "lucide-react";
 
 interface OnboardingWizardProps {
@@ -37,12 +40,27 @@ interface OnboardingData {
     facebook: boolean;
   };
   goals: string[];
+  brandProfile: {
+    websiteUrl: string;
+    brandVoiceSummary: string;
+    toneTraits: string[];
+    targetAudience: string;
+    industries: string[];
+    topics: string[];
+    brandKeywords: string[];
+    communicationGoals: string[];
+    additionalContext: string;
+    brandDocumentUrls: string[];
+  };
 }
 
 const steps = [
   { id: 1, title: "Company Information", icon: Building },
   { id: 2, title: "Connect Platforms", icon: Users },
   { id: 3, title: "Set Goals", icon: CheckCircle },
+  { id: 4, title: "Brand Voice", icon: Globe },
+  { id: 5, title: "Topics & Industries", icon: Lightbulb },
+  { id: 6, title: "Brand Resources", icon: FileText },
 ];
 
 const platformOptions = [
@@ -63,6 +81,45 @@ const goalOptions = [
   "Share company updates",
 ];
 
+const toneTraitOptions = [
+  "Professional",
+  "Casual",
+  "Friendly",
+  "Authoritative",
+  "Playful",
+  "Bold",
+  "Innovative",
+  "Trustworthy",
+  "Data-driven",
+  "Empathetic",
+];
+
+const industryOptions = [
+  "Technology/SaaS",
+  "Healthcare",
+  "Finance/FinTech",
+  "E-commerce/Retail",
+  "Education/EdTech",
+  "Manufacturing",
+  "Real Estate",
+  "Marketing/Advertising",
+  "Consulting",
+  "Other",
+];
+
+const topicOptions = [
+  "AI & Machine Learning",
+  "Digital Transformation",
+  "Customer Success",
+  "Product Innovation",
+  "Industry Trends",
+  "Thought Leadership",
+  "Company Culture",
+  "Case Studies",
+  "Best Practices",
+  "News & Updates",
+];
+
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const [data, setData] = useState<OnboardingData>({
@@ -79,6 +136,18 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       facebook: false,
     },
     goals: [],
+    brandProfile: {
+      websiteUrl: "",
+      brandVoiceSummary: "",
+      toneTraits: [],
+      targetAudience: "",
+      industries: [],
+      topics: [],
+      brandKeywords: [],
+      communicationGoals: [],
+      additionalContext: "",
+      brandDocumentUrls: [],
+    },
   });
 
   const progress = (currentStep / steps.length) * 100;
@@ -105,6 +174,12 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
         return Object.values(data.platforms).some(Boolean);
       case 3:
         return data.goals.length > 0;
+      case 4:
+        return data.brandProfile.websiteUrl || data.brandProfile.brandVoiceSummary;
+      case 5:
+        return data.brandProfile.industries.length > 0 || data.brandProfile.topics.length > 0;
+      case 6:
+        return true; // Optional step
       default:
         return false;
     }
@@ -126,6 +201,64 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       goals: prev.goals.includes(goal)
         ? prev.goals.filter(g => g !== goal)
         : [...prev.goals, goal],
+    }));
+  };
+
+  const handleToneTraitToggle = (trait: string) => {
+    setData(prev => ({
+      ...prev,
+      brandProfile: {
+        ...prev.brandProfile,
+        toneTraits: prev.brandProfile.toneTraits.includes(trait)
+          ? prev.brandProfile.toneTraits.filter(t => t !== trait)
+          : [...prev.brandProfile.toneTraits, trait],
+      },
+    }));
+  };
+
+  const handleIndustryToggle = (industry: string) => {
+    setData(prev => ({
+      ...prev,
+      brandProfile: {
+        ...prev.brandProfile,
+        industries: prev.brandProfile.industries.includes(industry)
+          ? prev.brandProfile.industries.filter(i => i !== industry)
+          : [...prev.brandProfile.industries, industry],
+      },
+    }));
+  };
+
+  const handleTopicToggle = (topic: string) => {
+    setData(prev => ({
+      ...prev,
+      brandProfile: {
+        ...prev.brandProfile,
+        topics: prev.brandProfile.topics.includes(topic)
+          ? prev.brandProfile.topics.filter(t => t !== topic)
+          : [...prev.brandProfile.topics, topic],
+      },
+    }));
+  };
+
+  const handleKeywordAdd = (keyword: string) => {
+    if (keyword && !data.brandProfile.brandKeywords.includes(keyword)) {
+      setData(prev => ({
+        ...prev,
+        brandProfile: {
+          ...prev.brandProfile,
+          brandKeywords: [...prev.brandProfile.brandKeywords, keyword],
+        },
+      }));
+    }
+  };
+
+  const handleKeywordRemove = (keyword: string) => {
+    setData(prev => ({
+      ...prev,
+      brandProfile: {
+        ...prev.brandProfile,
+        brandKeywords: prev.brandProfile.brandKeywords.filter(k => k !== keyword),
+      },
     }));
   };
 
@@ -301,6 +434,265 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     </Card>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* Step 4: Brand Voice */}
+          {currentStep === 4 && (
+            <div className="space-y-4">
+              <p className="text-muted-foreground">
+                Help us understand your brand voice and style
+              </p>
+              
+              <div>
+                <Label htmlFor="website-url">Website URL</Label>
+                <Input
+                  id="website-url"
+                  type="url"
+                  value={data.brandProfile.websiteUrl}
+                  onChange={(e) => setData(prev => ({
+                    ...prev,
+                    brandProfile: { ...prev.brandProfile, websiteUrl: e.target.value }
+                  }))}
+                  placeholder="https://yourcompany.com"
+                  data-testid="input-website-url"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  We'll analyze your website to understand your brand voice
+                </p>
+              </div>
+
+              <div>
+                <Label htmlFor="brand-voice">Brand Voice Description</Label>
+                <Textarea
+                  id="brand-voice"
+                  value={data.brandProfile.brandVoiceSummary}
+                  onChange={(e) => setData(prev => ({
+                    ...prev,
+                    brandProfile: { ...prev.brandProfile, brandVoiceSummary: e.target.value }
+                  }))}
+                  placeholder="Describe your brand's communication style (e.g., We're innovative and customer-focused...)"
+                  data-testid="textarea-brand-voice"
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="target-audience">Target Audience</Label>
+                <Input
+                  id="target-audience"
+                  value={data.brandProfile.targetAudience}
+                  onChange={(e) => setData(prev => ({
+                    ...prev,
+                    brandProfile: { ...prev.brandProfile, targetAudience: e.target.value }
+                  }))}
+                  placeholder="e.g., B2B decision makers, Small business owners"
+                  data-testid="input-target-audience"
+                />
+              </div>
+
+              <div>
+                <Label>Tone Traits (Select all that apply)</Label>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
+                  {toneTraitOptions.map((trait) => {
+                    const isSelected = data.brandProfile.toneTraits.includes(trait);
+                    return (
+                      <Badge
+                        key={trait}
+                        variant={isSelected ? "default" : "outline"}
+                        className="cursor-pointer justify-center hover-elevate"
+                        onClick={() => handleToneTraitToggle(trait)}
+                        data-testid={`badge-tone-${trait.toLowerCase()}`}
+                      >
+                        {trait}
+                      </Badge>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 5: Topics & Industries */}
+          {currentStep === 5 && (
+            <div className="space-y-4">
+              <p className="text-muted-foreground">
+                Select your industries and key topics
+              </p>
+              
+              <div>
+                <Label>Industries (Select all that apply)</Label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+                  {industryOptions.map((industry) => {
+                    const isSelected = data.brandProfile.industries.includes(industry);
+                    return (
+                      <Card
+                        key={industry}
+                        className={`cursor-pointer hover-elevate ${
+                          isSelected ? 'ring-2 ring-primary' : ''
+                        }`}
+                        onClick={() => handleIndustryToggle(industry)}
+                        data-testid={`card-industry-${industry.toLowerCase().replace(/\s+/g, '-')}`}
+                      >
+                        <CardContent className="flex items-center p-3">
+                          <span className="flex-1">{industry}</span>
+                          {isSelected ? (
+                            <CheckCircle className="h-4 w-4 text-primary" />
+                          ) : (
+                            <Circle className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <Label>Key Topics (Select all that apply)</Label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+                  {topicOptions.map((topic) => {
+                    const isSelected = data.brandProfile.topics.includes(topic);
+                    return (
+                      <Card
+                        key={topic}
+                        className={`cursor-pointer hover-elevate ${
+                          isSelected ? 'ring-2 ring-primary' : ''
+                        }`}
+                        onClick={() => handleTopicToggle(topic)}
+                        data-testid={`card-topic-${topic.toLowerCase().replace(/\s+/g, '-')}`}
+                      >
+                        <CardContent className="flex items-center p-3">
+                          <span className="flex-1 text-sm">{topic}</span>
+                          {isSelected ? (
+                            <CheckCircle className="h-4 w-4 text-primary" />
+                          ) : (
+                            <Circle className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 6: Brand Resources */}
+          {currentStep === 6 && (
+            <div className="space-y-4">
+              <p className="text-muted-foreground">
+                Add brand keywords to help personalize your content (optional)
+              </p>
+              
+              <div>
+                <Label htmlFor="brand-keywords">Brand Keywords</Label>
+                <Input
+                  id="brand-keywords"
+                  placeholder="Enter a keyword and press Enter"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const value = e.currentTarget.value.trim();
+                      if (value) {
+                        handleKeywordAdd(value);
+                        e.currentTarget.value = '';
+                      }
+                    }
+                  }}
+                  data-testid="input-brand-keywords"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  e.g., innovation, customer-first, digital transformation
+                </p>
+                
+                {data.brandProfile.brandKeywords.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {data.brandProfile.brandKeywords.map((keyword) => (
+                      <Badge
+                        key={keyword}
+                        variant="secondary"
+                        className="cursor-pointer"
+                        onClick={() => handleKeywordRemove(keyword)}
+                        data-testid={`badge-keyword-${keyword}`}
+                      >
+                        {keyword} ×
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <Label htmlFor="brand-document-url">Brand Document URLs (Optional)</Label>
+                <Input
+                  id="brand-document-url"
+                  placeholder="Enter document URL and press Enter"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const value = e.currentTarget.value.trim();
+                      if (value) {
+                        setData(prev => ({
+                          ...prev,
+                          brandProfile: {
+                            ...prev.brandProfile,
+                            brandDocumentUrls: [...prev.brandProfile.brandDocumentUrls, value],
+                          },
+                        }));
+                        e.currentTarget.value = '';
+                      }
+                    }
+                  }}
+                  data-testid="input-brand-document-url"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Add URLs to brand guidelines, style guides, or marketing documents
+                </p>
+                
+                {data.brandProfile.brandDocumentUrls.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {data.brandProfile.brandDocumentUrls.map((url, index) => (
+                      <Badge
+                        key={url}
+                        variant="secondary"
+                        className="cursor-pointer"
+                        onClick={() => {
+                          setData(prev => ({
+                            ...prev,
+                            brandProfile: {
+                              ...prev.brandProfile,
+                              brandDocumentUrls: prev.brandProfile.brandDocumentUrls.filter((_, i) => i !== index),
+                            },
+                          }));
+                        }}
+                        data-testid={`badge-document-url-${index}`}
+                      >
+                        {url.length > 30 ? url.substring(0, 30) + '...' : url} ×
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <Label htmlFor="additional-context">Additional Context</Label>
+                <Textarea
+                  id="additional-context"
+                  value={data.brandProfile.additionalContext}
+                  onChange={(e) => setData(prev => ({
+                    ...prev,
+                    brandProfile: { ...prev.brandProfile, additionalContext: e.target.value }
+                  }))}
+                  placeholder="Any other information about your brand, messaging guidelines, or content preferences..."
+                  data-testid="textarea-additional-context"
+                />
+              </div>
+
+              <div className="bg-muted p-4 rounded-lg">
+                <p className="text-sm text-muted-foreground">
+                  💡 <strong>Tip:</strong> You can upload files to object storage later from your settings.
+                </p>
               </div>
             </div>
           )}

@@ -15,6 +15,8 @@ import {
   updateTenantSchema,
   updateSocialAccountSchema,
   updatePostSchema,
+  insertBrandProfileSchema,
+  updateBrandProfileSchema,
   TIER_LIMITS,
   socialPlatformEnum,
   type SocialPlatform,
@@ -472,6 +474,104 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       console.error("Error updating tenant settings:", error);
       res.status(500).json({ error: "Failed to update tenant settings" });
+    }
+  });
+
+  // Brand Profile endpoints
+  app.get("/api/brand-profiles", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      const brandProfile = await storage.getBrandProfile(user[0].currentTenantId);
+      
+      if (!brandProfile) {
+        return res.status(404).json({ error: "Brand profile not found" });
+      }
+      
+      res.json(brandProfile);
+    } catch (error) {
+      console.error("Error fetching brand profile:", error);
+      res.status(500).json({ error: "Failed to fetch brand profile" });
+    }
+  });
+
+  app.post("/api/brand-profiles", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      // Check if brand profile already exists
+      const existingProfile = await storage.getBrandProfile(user[0].currentTenantId);
+      if (existingProfile) {
+        return res.status(409).json({ error: "Brand profile already exists for this tenant" });
+      }
+      
+      // Validate request body
+      const validatedData = insertBrandProfileSchema.parse(req.body);
+      
+      const brandProfileData = {
+        tenantId: user[0].currentTenantId,
+        ...validatedData,
+      };
+      
+      const brandProfile = await storage.createBrandProfile(brandProfileData);
+      
+      res.status(201).json(brandProfile);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid request body", details: error.errors });
+      }
+      console.error("Error creating brand profile:", error);
+      res.status(500).json({ error: "Failed to create brand profile" });
+    }
+  });
+
+  app.patch("/api/brand-profiles", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      // Validate request body
+      const validatedData = updateBrandProfileSchema.parse(req.body);
+      
+      const updatedProfile = await storage.updateBrandProfile(
+        user[0].currentTenantId,
+        validatedData
+      );
+      
+      if (!updatedProfile) {
+        return res.status(404).json({ error: "Brand profile not found" });
+      }
+      
+      res.json(updatedProfile);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid request body", details: error.errors });
+      }
+      console.error("Error updating brand profile:", error);
+      res.status(500).json({ error: "Failed to update brand profile" });
     }
   });
 
@@ -942,13 +1042,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         followers: (account.metadata as any)?.followerCount || 0, // Extract from metadata  
         engagement: 0, // TODO: Calculate real engagement from post metrics
         posts: allPosts.filter(post => 
-          post.platforms.includes(account.platform) && post.status === 'published'
+          post.platforms && post.platforms.includes(account.platform) && post.status === 'published'
         ).length,
       }));
       
       // Format recent posts for frontend
       const formattedRecentPosts = recentPosts.map(post => ({
-        platform: post.platforms[0] as "linkedin" | "twitter" | "instagram" | "facebook",
+        platform: (post.platforms && post.platforms[0]) as "linkedin" | "twitter" | "instagram" | "facebook" || "linkedin",
         content: post.content.slice(0, 100) + (post.content.length > 100 ? '...' : ''),
         scheduledFor: post.scheduledFor ? new Date(post.scheduledFor).toLocaleString() : 'Posted immediately',
         status: post.status as "scheduled" | "published" | "failed",
@@ -2062,7 +2162,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         totalEngagement: Math.floor(Math.random() * 50000) + 10000,
         monthlyGrowth: Math.floor(Math.random() * 30) + 5,
         recentPosts: posts.slice(0, 5).map(post => ({
-          platform: post.platforms[0],
+          platform: (post.platforms && post.platforms[0]) || 'linkedin',
           content: post.content,
           scheduledFor: post.scheduledFor ? new Date(post.scheduledFor).toLocaleDateString() : 'Published',
           status: post.status,
@@ -2077,7 +2177,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           platform,
           followers: Math.floor(Math.random() * 20000) + 1000,
           engagement: Math.floor(Math.random() * 100) + 20,
-          posts: posts.filter(p => p.platforms.includes(platform)).length,
+          posts: posts.filter(p => p.platforms && p.platforms.includes(platform)).length,
         })),
       };
 
@@ -2434,7 +2534,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Calculate platform performance
       const platformStats = ['linkedin', 'twitter', 'instagram', 'facebook'].map(platform => {
         const platformPosts = publishedPosts.filter(post => 
-          post.platforms.includes(platform)
+          post.platforms && post.platforms.includes(platform)
         );
         
         let totalEngagement = 0;

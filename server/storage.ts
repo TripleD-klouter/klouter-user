@@ -15,6 +15,7 @@ import {
   socialConnectors,
   socialProfiles,
   tenantSocialProfiles,
+  brandProfiles,
   type User, 
   type InsertUser,
   type SocialAccount,
@@ -46,6 +47,8 @@ import {
   type InsertSocialProfile,
   type TenantSocialProfile,
   type InsertTenantSocialProfile,
+  type BrandProfile,
+  type InsertBrandProfile,
   type SocialPlatform,
   type BillingTier
 } from "@shared/schema";
@@ -155,6 +158,11 @@ export interface IStorage {
   shareProfileWithTenant(share: InsertTenantSocialProfile & { isActive?: boolean }): Promise<TenantSocialProfile>;
   updateSharedProfile(id: string, updates: Partial<TenantSocialProfile>): Promise<TenantSocialProfile | undefined>;
   unshareProfile(id: string): Promise<boolean>;
+
+  // Brand Profile operations
+  getBrandProfile(tenantId: string): Promise<BrandProfile | undefined>;
+  createBrandProfile(profile: InsertBrandProfile & { tenantId: string }): Promise<BrandProfile>;
+  updateBrandProfile(tenantId: string, updates: Partial<BrandProfile>): Promise<BrandProfile | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -859,6 +867,32 @@ export class DatabaseStorage implements IStorage {
       .where(eq(tenantSocialProfiles.id, id))
       .returning();
     return result.length > 0;
+  }
+
+  // Brand Profile operations
+  async getBrandProfile(tenantId: string): Promise<BrandProfile | undefined> {
+    const [profile] = await db
+      .select()
+      .from(brandProfiles)
+      .where(eq(brandProfiles.tenantId, tenantId));
+    return profile || undefined;
+  }
+
+  async createBrandProfile(profile: InsertBrandProfile & { tenantId: string }): Promise<BrandProfile> {
+    const [newProfile] = await db
+      .insert(brandProfiles)
+      .values(profile)
+      .returning();
+    return newProfile;
+  }
+
+  async updateBrandProfile(tenantId: string, updates: Partial<BrandProfile>): Promise<BrandProfile | undefined> {
+    const [profile] = await db
+      .update(brandProfiles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(brandProfiles.tenantId, tenantId))
+      .returning();
+    return profile || undefined;
   }
 }
 

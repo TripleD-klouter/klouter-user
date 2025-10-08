@@ -46,6 +46,38 @@ export const tenants = pgTable("tenants", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
+// Brand Profiles table - stores brand voice, industries, and topics for content generation
+export const brandProfiles = pgTable("brand_profiles", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }).unique(),
+  
+  // Website and documents
+  websiteUrl: text("website_url"),
+  brandDocumentUrls: text("brand_document_urls").array(), // URLs from object storage
+  
+  // Brand voice extracted from Firecrawl or manually entered
+  brandVoiceSummary: text("brand_voice_summary"), // 1-2 sentence description
+  toneTraits: text("tone_traits").array(), // authoritative, playful, professional, etc.
+  brandKeywords: text("brand_keywords").array(), // recurring words/phrases
+  brandExamples: text("brand_examples").array(), // example phrases or messaging
+  
+  // Industries and topics
+  industries: text("industries").array(), // SaaS, FinTech, Healthcare, etc.
+  topics: text("topics").array(), // AI, automation, digital transformation, etc.
+  
+  // Additional context
+  targetAudience: text("target_audience"), // who they're speaking to
+  communicationGoals: text("communication_goals").array(), // awareness, leads, engagement, etc.
+  additionalContext: text("additional_context"), // any other relevant info
+  
+  // Metadata
+  firecrawlAnalyzed: boolean("firecrawl_analyzed").default(false), // whether Firecrawl has analyzed the website
+  lastAnalyzedAt: timestamp("last_analyzed_at"),
+  
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
 // Team Invitations table - tracks pending team invitations via Clerk
 export const teamInvitations = pgTable("team_invitations", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -664,6 +696,22 @@ export const insertSubscriptionQuotaSchema = createInsertSchema(subscriptionQuot
   quotaType: quotaTypeEnum,
 });
 
+export const insertBrandProfileSchema = createInsertSchema(brandProfiles).pick({
+  websiteUrl: true,
+  brandDocumentUrls: true,
+  brandVoiceSummary: true,
+  toneTraits: true,
+  brandKeywords: true,
+  brandExamples: true,
+  industries: true,
+  topics: true,
+  targetAudience: true,
+  communicationGoals: true,
+  additionalContext: true,
+  firecrawlAnalyzed: true,
+  lastAnalyzedAt: true,
+});
+
 export const updateTenantUserSchema = insertTenantUserSchema.partial();
 export const updateUserSchema = insertUserSchema.partial();
 export const updateSocialAccountSchema = insertSocialAccountSchema.partial();
@@ -683,6 +731,7 @@ export const updatePostPerformanceMetricsSchema = insertPostPerformanceMetricsSc
 export const updateAuditEventSchema = insertAuditEventSchema.partial();
 export const updateUserConsentSchema = insertUserConsentSchema.partial();
 export const updateSubscriptionQuotaSchema = insertSubscriptionQuotaSchema.partial();
+export const updateBrandProfileSchema = insertBrandProfileSchema.partial();
 
 // Types for multi-tenant structure
 export type InsertTenant = z.infer<typeof insertTenantSchema>;
@@ -766,6 +815,10 @@ export type UserConsent = typeof userConsents.$inferSelect;
 export type UpdateUserConsent = z.infer<typeof updateUserConsentSchema>;
 
 export type NotificationSetting = typeof notificationSettings.$inferSelect;
+
+export type InsertBrandProfile = z.infer<typeof insertBrandProfileSchema>;
+export type BrandProfile = typeof brandProfiles.$inferSelect;
+export type UpdateBrandProfile = z.infer<typeof updateBrandProfileSchema>;
 
 // Tier limits configuration (updated for multi-tenant)
 export const TIER_LIMITS = {

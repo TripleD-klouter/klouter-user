@@ -22,12 +22,28 @@ export default function Onboarding() {
         }
       };
       
-      const response = await apiRequest('POST', '/api/tenants', tenantData);
-      return response.json();
+      const tenantResponse = await apiRequest('POST', '/api/tenants', tenantData);
+      const tenant = await tenantResponse.json();
+      
+      // Create brand profile if any brand data was provided
+      if (data.brandProfile && (data.brandProfile.websiteUrl || data.brandProfile.brandVoiceSummary || 
+          data.brandProfile.industries.length > 0 || data.brandProfile.topics.length > 0 || 
+          data.brandProfile.brandDocumentUrls.length > 0 || data.brandProfile.brandKeywords.length > 0)) {
+        
+        const brandProfileData = {
+          ...data.brandProfile,
+          communicationGoals: data.goals, // Use goals from step 3 as communication goals
+        };
+        
+        await apiRequest('POST', '/api/brand-profiles', brandProfileData);
+      }
+      
+      return tenant;
     },
     onSuccess: (tenant) => {
-      // Invalidate tenant query so app knows user now has a tenant
+      // Invalidate queries so app knows user now has a tenant and brand profile
       queryClient.invalidateQueries({ queryKey: ['/api/tenants/current'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/brand-profiles'] });
       
       toast({
         title: "Welcome to Klouter!",
