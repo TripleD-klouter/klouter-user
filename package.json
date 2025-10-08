@@ -18,6 +18,7 @@
     "@google-cloud/storage": "^7.17.1",
     "@hookform/resolvers": "^3.10.0",
     "@jridgewell/trace-mapping": "^0.3.31",
+    "@mendable/firecrawl-js": "^1.21.1",
     "@neondatabase/serverless": "^0.10.4",
     "@noble/hashes": "^2.0.1",
     "@radix-ui/react-accordion": "^1.2.12",
