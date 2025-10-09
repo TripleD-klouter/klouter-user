@@ -840,6 +840,102 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Delete account endpoint - GDPR compliance
+  app.delete("/api/account", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user!.id;
+      
+      // Get user's current tenant and their role
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      
+      const currentTenantId = user[0].currentTenantId;
+      
+      // If user has a tenant, check their role
+      if (currentTenantId) {
+        const tenantUserRecord = await db
+          .select({
+            roleKey: roles.roleKey,
+            userId: tenantUsers.userId,
+          })
+          .from(tenantUsers)
+          .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+          .where(
+            and(
+              eq(tenantUsers.tenantId, currentTenantId),
+              eq(tenantUsers.userId, userId)
+            )
+          )
+          .limit(1);
+        
+        // Only tenant_admin can delete the entire tenant
+        // Others can only delete their own user account
+        if (tenantUserRecord.length && tenantUserRecord[0].roleKey === 'tenant_admin') {
+          // Check if there are other tenant admins
+          const otherAdmins = await db
+            .select({
+              roleKey: roles.roleKey,
+              userId: tenantUsers.userId,
+            })
+            .from(tenantUsers)
+            .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+            .where(
+              and(
+                eq(tenantUsers.tenantId, currentTenantId),
+                eq(roles.roleKey, 'tenant_admin'),
+                sql`${tenantUsers.userId} != ${userId}`
+              )
+            );
+          
+          // If this is the only admin, delete the entire tenant
+          if (otherAdmins.length === 0) {
+            // Delete the entire tenant and all associated data
+            // Database cascade deletes will handle:
+            // - Social accounts (via tenantId FK)
+            // - Posts (via tenantId FK)
+            // - Brand profiles (via tenantId FK)
+            // - Tenant settings (via tenantId FK)
+            // - Tenant users (via tenantId FK)
+            // - All related data
+            // users.currentTenantId will be SET NULL due to schema config
+            await db.delete(tenants).where(eq(tenants.id, currentTenantId));
+          } else {
+            // There are other admins, so just remove this user from the tenant
+            await db.delete(tenantUsers).where(
+              and(
+                eq(tenantUsers.tenantId, currentTenantId),
+                eq(tenantUsers.userId, userId)
+              )
+            );
+            // Set user's currentTenantId to null
+            await db.update(users).set({ currentTenantId: null }).where(eq(users.id, userId));
+          }
+        } else {
+          // Non-admin user: just remove them from the tenant
+          await db.delete(tenantUsers).where(
+            and(
+              eq(tenantUsers.tenantId, currentTenantId),
+              eq(tenantUsers.userId, userId)
+            )
+          );
+          // Set user's currentTenantId to null
+          await db.update(users).set({ currentTenantId: null }).where(eq(users.id, userId));
+        }
+      }
+      
+      // Delete the user record (this cascades to any remaining tenantUsers entries)
+      await db.delete(users).where(eq(users.id, userId));
+      
+      // Return success
+      res.status(200).json({ success: true, message: "Account deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting account:", error);
+      res.status(500).json({ error: "Failed to delete account" });
+    }
+  });
+
   // Social account management (protected routes) - updated for multi-tenant
   app.get("/api/social/accounts-legacy", authenticateClerk, async (req, res) => {
     try {
