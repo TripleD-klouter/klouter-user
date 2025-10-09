@@ -24,7 +24,7 @@ import PostHistory from "@/pages/PostHistory";
 import PrivacySettings from "@/pages/PrivacySettings";
 import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
-import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn } from "@clerk/clerk-react";
+import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn, UserButton } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
 
 function Router() {
@@ -85,8 +85,17 @@ function AuthenticatedApp() {
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center gap-2">
               <ThemeToggle />
+              <UserButton 
+                afterSignOutUrl="/"
+                appearance={{
+                  elements: {
+                    avatarBox: "h-9 w-9"
+                  }
+                }}
+                data-testid="button-user-menu"
+              />
             </div>
           </header>
           <main className="flex-1 overflow-auto">
