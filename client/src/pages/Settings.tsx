@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2 } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -225,6 +226,12 @@ export default function Settings() {
       });
       return;
     }
+    
+    toast({
+      title: "Analyzing website",
+      description: "Please wait while we extract brand information from your website...",
+    });
+    
     analyzeWebsiteMutation.mutate(websiteUrl);
   };
 
@@ -739,6 +746,29 @@ export default function Settings() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Website Analysis Loading Dialog */}
+      <Dialog open={analyzeWebsiteMutation.isPending}>
+        <DialogContent className="sm:max-w-md" data-testid="dialog-analyzing">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Analyzing Website
+            </DialogTitle>
+            <DialogDescription>
+              Please wait while we analyze your website and extract brand information. This may take 10-30 seconds...
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-center py-6">
+            <div className="flex flex-col items-center gap-4">
+              <Loader2 className="h-12 w-12 animate-spin text-primary" />
+              <p className="text-sm text-muted-foreground text-center">
+                Extracting brand voice, tone, industries, and topics from your website
+              </p>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
