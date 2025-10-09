@@ -6,8 +6,18 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { 
+  AlertDialog, 
+  AlertDialogAction, 
+  AlertDialogCancel, 
+  AlertDialogContent, 
+  AlertDialogDescription, 
+  AlertDialogFooter, 
+  AlertDialogHeader, 
+  AlertDialogTitle 
+} from "@/components/ui/alert-dialog";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -64,6 +74,11 @@ export default function Settings() {
   const [newTopic, setNewTopic] = useState('');
   const [newKeyword, setNewKeyword] = useState('');
   const [newDocumentUrl, setNewDocumentUrl] = useState('');
+  
+  // Delete account dialog states
+  const [showDeleteWarning, setShowDeleteWarning] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   // Initialize brand profile form when data is loaded
   useEffect(() => {
@@ -233,6 +248,61 @@ export default function Settings() {
     });
     
     analyzeWebsiteMutation.mutate(websiteUrl);
+  };
+
+  // Mutation to delete account
+  const deleteAccountMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest('DELETE', '/api/account');
+      // Handle empty response (204 No Content)
+      if (response.status === 204 || response.headers.get('content-length') === '0') {
+        return { success: true };
+      }
+      return await response.json();
+    },
+    onSuccess: () => {
+      toast({
+        title: "Account deleted",
+        description: "Your account has been permanently deleted. You will be logged out.",
+      });
+      // Redirect and let Clerk handle session cleanup
+      setTimeout(() => {
+        window.location.href = '/';
+      }, 1000);
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Deletion failed",
+        description: error.message || "Failed to delete account. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleDeleteAccount = () => {
+    setShowDeleteWarning(true);
+  };
+
+  const handleProceedToConfirm = () => {
+    setShowDeleteWarning(false);
+    setShowDeleteConfirm(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (deleteConfirmText === 'delete all of my account') {
+      deleteAccountMutation.mutate(undefined, {
+        onSuccess: () => {
+          setShowDeleteConfirm(false);
+          setDeleteConfirmText('');
+        }
+      });
+    } else {
+      toast({
+        title: "Confirmation text doesn't match",
+        description: "Please type exactly: delete all of my account",
+        variant: "destructive",
+      });
+    }
   };
 
   return (
@@ -739,7 +809,12 @@ export default function Settings() {
                   Permanently delete your account and all associated data
                 </p>
               </div>
-              <Button variant="destructive" size="sm" data-testid="button-delete-account">
+              <Button 
+                variant="destructive" 
+                size="sm" 
+                onClick={handleDeleteAccount}
+                data-testid="button-delete-account"
+              >
                 Delete Account
               </Button>
             </div>
@@ -767,6 +842,96 @@ export default function Settings() {
               </p>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Account Warning Dialog - Step 1 */}
+      <AlertDialog open={showDeleteWarning} onOpenChange={setShowDeleteWarning}>
+        <AlertDialogContent data-testid="dialog-delete-warning">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              Delete Account - Export Your Data First
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-3">
+              <p>
+                Before deleting your account, we strongly recommend exporting all your data.
+              </p>
+              <p className="font-medium">
+                Once your account is deleted, all data will be permanently removed and cannot be recovered.
+              </p>
+              <p>
+                If you haven't exported your data yet, please cancel this dialog and use the "Export My Data" button to download your information first.
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete">Cancel</AlertDialogCancel>
+            <Button 
+              variant="destructive" 
+              onClick={handleProceedToConfirm}
+              data-testid="button-proceed-delete"
+            >
+              I Understand, Proceed to Delete
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Account Confirmation Dialog - Step 2 */}
+      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <DialogContent data-testid="dialog-delete-confirm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              Confirm Account Deletion
+            </DialogTitle>
+            <DialogDescription className="space-y-4">
+              <p>
+                This action cannot be undone. This will permanently delete your account and remove all data from our servers.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="delete-confirm">
+                  Type <span className="font-mono font-semibold">delete all of my account</span> to confirm:
+                </Label>
+                <Input
+                  id="delete-confirm"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="delete all of my account"
+                  data-testid="input-delete-confirm"
+                  className="font-mono"
+                />
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button 
+              variant="outline"
+              onClick={() => {
+                setShowDeleteConfirm(false);
+                setDeleteConfirmText('');
+              }}
+              data-testid="button-cancel-confirm"
+            >
+              Cancel
+            </Button>
+            <Button 
+              variant="destructive" 
+              onClick={handleConfirmDelete}
+              disabled={deleteConfirmText !== 'delete all of my account' || deleteAccountMutation.isPending}
+              data-testid="button-confirm-delete"
+            >
+              {deleteAccountMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                'Delete My Account Permanently'
+              )}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
