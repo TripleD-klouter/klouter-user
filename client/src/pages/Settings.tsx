@@ -17,7 +17,7 @@ import {
   AlertDialogHeader, 
   AlertDialogTitle 
 } from "@/components/ui/alert-dialog";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle } from "lucide-react";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -278,6 +278,46 @@ export default function Settings() {
       });
     },
   });
+
+  // Mutation to export data
+  const exportDataMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest('POST', '/api/account/export');
+      return await response.json();
+    },
+    onSuccess: (data) => {
+      // Create a blob from the data
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = window.URL.createObjectURL(blob);
+      
+      // Create a temporary link and trigger download
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `socialconnect-data-export-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(link);
+      link.click();
+      
+      // Cleanup
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      
+      toast({
+        title: "Data exported successfully",
+        description: "Your data has been downloaded to your device.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Export failed",
+        description: error.message || "Failed to export data. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleExportData = () => {
+    exportDataMutation.mutate();
+  };
 
   const handleDeleteAccount = () => {
     setShowDeleteWarning(true);
@@ -793,15 +833,43 @@ export default function Settings() {
           </CardContent>
         </Card>
 
-        {/* Account Actions */}
+        {/* Account Actions & GDPR Compliance */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-destructive">Danger Zone</CardTitle>
+            <CardTitle className="text-destructive">Data & Account Management</CardTitle>
             <CardDescription>
-              Irreversible actions that affect your account
+              Export your data or delete your account
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="flex items-center justify-between p-4 border rounded-lg">
+              <div>
+                <h4 className="text-sm font-medium">Export My Data</h4>
+                <p className="text-sm text-muted-foreground">
+                  Download all your account data in JSON format (GDPR compliance)
+                </p>
+              </div>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={handleExportData}
+                disabled={exportDataMutation.isPending}
+                data-testid="button-export-data"
+              >
+                {exportDataMutation.isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Exporting...
+                  </>
+                ) : (
+                  <>
+                    <Download className="mr-2 h-4 w-4" />
+                    Export Data
+                  </>
+                )}
+              </Button>
+            </div>
+            <Separator />
             <div className="flex items-center justify-between p-4 border border-destructive rounded-lg">
               <div>
                 <h4 className="text-sm font-medium">Delete Account</h4>
