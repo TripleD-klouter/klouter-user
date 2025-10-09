@@ -1,0 +1,105 @@
+import FirecrawlApp from '@mendable/firecrawl-js';
+
+interface BrandAnalysisResult {
+  brandVoiceSummary: string | null;
+  toneTraits: string[];
+  targetAudience: string | null;
+  industries: string[];
+  topics: string[];
+  brandKeywords: string[];
+}
+
+export class FirecrawlService {
+  private app: FirecrawlApp | null = null;
+
+  constructor() {
+    const apiKey = process.env.FIRECRAWL_API_KEY;
+    if (apiKey) {
+      this.app = new FirecrawlApp({ apiKey });
+    }
+  }
+
+  private ensureInitialized(): void {
+    if (!this.app) {
+      throw new Error('Firecrawl service is not initialized. Please set FIRECRAWL_API_KEY environment variable.');
+    }
+  }
+
+  async analyzeWebsite(url: string): Promise<BrandAnalysisResult> {
+    this.ensureInitialized();
+    
+    try {
+      // Scrape the website to get content
+      const scrapeResult = await this.app!.scrapeUrl(url, {
+        formats: ['markdown', 'html']
+      });
+
+      if (!scrapeResult.success || !scrapeResult.markdown) {
+        throw new Error('Failed to scrape website content');
+      }
+
+      // Extract structured brand information using Firecrawl's extract feature
+      const extractResult = await this.app!.extract([url], {
+        prompt: `Analyze this website and extract brand profile information. Provide:
+1. A concise brand voice summary (2-3 sentences describing the brand's personality and communication style)
+2. Tone traits that describe the brand (e.g., Professional, Friendly, Authoritative, Casual, Inspirational, Educational)
+3. Target audience description
+4. Primary industries the brand operates in
+5. Main topics and themes the brand focuses on
+6. Key brand keywords and phrases that represent the brand`,
+        schema: {
+          brandVoiceSummary: 'string',
+          toneTraits: ['string'],
+          targetAudience: 'string',
+          industries: ['string'],
+          topics: ['string'],
+          brandKeywords: ['string']
+        }
+      });
+
+      if (!extractResult.success || !extractResult.data) {
+        throw new Error('Failed to extract brand information');
+      }
+
+      // Process and return the results
+      const data = extractResult.data as any;
+      
+      return {
+        brandVoiceSummary: data.brandVoiceSummary || null,
+        toneTraits: Array.isArray(data.toneTraits) ? data.toneTraits : [],
+        targetAudience: data.targetAudience || null,
+        industries: Array.isArray(data.industries) ? data.industries : [],
+        topics: Array.isArray(data.topics) ? data.topics : [],
+        brandKeywords: Array.isArray(data.brandKeywords) ? data.brandKeywords : []
+      };
+    } catch (error) {
+      console.error('Error analyzing website with Firecrawl:', error);
+      throw new Error(`Failed to analyze website: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  async scrapeContent(url: string): Promise<{ markdown: string; html: string; metadata: any }> {
+    this.ensureInitialized();
+    
+    try {
+      const result = await this.app!.scrapeUrl(url, {
+        formats: ['markdown', 'html']
+      });
+
+      if (!result.success) {
+        throw new Error('Failed to scrape website');
+      }
+
+      return {
+        markdown: result.markdown || '',
+        html: result.html || '',
+        metadata: result.metadata || {}
+      };
+    } catch (error) {
+      console.error('Error scraping content with Firecrawl:', error);
+      throw new Error(`Failed to scrape content: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+}
+
+export const firecrawlService = new FirecrawlService();

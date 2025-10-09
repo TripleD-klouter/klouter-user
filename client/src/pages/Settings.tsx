@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X } from "lucide-react";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2 } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -177,6 +177,47 @@ export default function Settings() {
     }
   };
 
+  // Mutation to analyze website
+  const analyzeWebsiteMutation = useMutation({
+    mutationFn: async (url: string) => {
+      const response = await apiRequest('POST', '/api/brand-profiles/analyze', { websiteUrl: url });
+      return await response.json();
+    },
+    onSuccess: (data) => {
+      // Update form with analyzed data
+      if (data.brandVoiceSummary) setBrandVoiceSummary(data.brandVoiceSummary);
+      if (data.toneTraits?.length) setToneTraits(data.toneTraits);
+      if (data.targetAudience) setTargetAudience(data.targetAudience);
+      if (data.industries?.length) setIndustries(data.industries);
+      if (data.topics?.length) setTopics(data.topics);
+      if (data.brandKeywords?.length) setBrandKeywords(data.brandKeywords);
+      
+      toast({
+        title: "Website analyzed successfully",
+        description: "Brand profile information has been extracted and populated in the form.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Analysis failed",
+        description: error.message || "Failed to analyze website. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleAnalyzeWebsite = () => {
+    if (!websiteUrl.trim()) {
+      toast({
+        title: "Website URL required",
+        description: "Please enter a website URL to analyze.",
+        variant: "destructive",
+      });
+      return;
+    }
+    analyzeWebsiteMutation.mutate(websiteUrl);
+  };
+
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">
@@ -234,15 +275,29 @@ export default function Settings() {
             {/* Website URL */}
             <div>
               <Label htmlFor="website-url">Website URL</Label>
-              <Input
-                id="website-url"
-                type="url"
-                placeholder="https://example.com"
-                value={websiteUrl}
-                onChange={(e) => setWebsiteUrl(e.target.value)}
-                disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
-                data-testid="input-website-url"
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="website-url"
+                  type="url"
+                  placeholder="https://example.com"
+                  value={websiteUrl}
+                  onChange={(e) => setWebsiteUrl(e.target.value)}
+                  disabled={brandProfileLoading || updateBrandProfileMutation.isPending || analyzeWebsiteMutation.isPending}
+                  data-testid="input-website-url"
+                />
+                <Button
+                  variant="outline"
+                  onClick={handleAnalyzeWebsite}
+                  disabled={!websiteUrl.trim() || brandProfileLoading || analyzeWebsiteMutation.isPending}
+                  data-testid="button-analyze-website"
+                >
+                  <Wand2 className="mr-2 h-4 w-4" />
+                  {analyzeWebsiteMutation.isPending ? "Analyzing..." : "Analyze"}
+                </Button>
+              </div>
+              <p className="text-sm text-muted-foreground mt-1">
+                Enter your website URL and click Analyze to automatically extract brand information
+              </p>
             </div>
 
             <Separator />
