@@ -106,23 +106,33 @@ export default function Settings() {
     updateSettingsMutation.mutate({ autoApproveAIPosts: checked });
   };
 
-  // Mutation to update brand profile
+  // Mutation to update or create brand profile
   const updateBrandProfileMutation = useMutation({
     mutationFn: async (data: Partial<BrandProfile>) => {
-      const response = await apiRequest('PATCH', '/api/brand-profiles', data);
-      return await response.json();
+      try {
+        // Try to update first
+        const response = await apiRequest('PATCH', '/api/brand-profiles', data);
+        return await response.json();
+      } catch (error: any) {
+        // If profile doesn't exist (404), create it instead
+        if (error.message?.includes('404:')) {
+          const response = await apiRequest('POST', '/api/brand-profiles', data);
+          return await response.json();
+        }
+        throw error;
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/brand-profiles'] });
       toast({
-        title: "Brand profile updated",
+        title: "Brand profile saved",
         description: "Your brand profile has been saved successfully.",
       });
     },
     onError: (error: Error) => {
       toast({
         title: "Error",
-        description: error.message || "Failed to update brand profile. Please try again.",
+        description: error.message || "Failed to save brand profile. Please try again.",
         variant: "destructive",
       });
     },
