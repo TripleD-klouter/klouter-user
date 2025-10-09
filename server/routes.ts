@@ -918,7 +918,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const profilesData = await db
             .select()
             .from(socialProfiles)
-            .where(sql`${socialProfiles.connectorId} = ANY(${connectorIds})`);
+            .where(inArray(socialProfiles.connectorId, connectorIds));
           exportData.socialProfiles = profilesData;
         }
         
