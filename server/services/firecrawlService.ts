@@ -48,12 +48,28 @@ export class FirecrawlService {
 5. Main topics and themes the brand focuses on
 6. Key brand keywords and phrases that represent the brand`,
         schema: {
-          brandVoiceSummary: 'string',
-          toneTraits: ['string'],
-          targetAudience: 'string',
-          industries: ['string'],
-          topics: ['string'],
-          brandKeywords: ['string']
+          type: 'object',
+          properties: {
+            brandVoiceSummary: { type: 'string' },
+            toneTraits: { 
+              type: 'array', 
+              items: { type: 'string' } 
+            },
+            targetAudience: { type: 'string' },
+            industries: { 
+              type: 'array', 
+              items: { type: 'string' } 
+            },
+            topics: { 
+              type: 'array', 
+              items: { type: 'string' } 
+            },
+            brandKeywords: { 
+              type: 'array', 
+              items: { type: 'string' } 
+            }
+          },
+          required: ['brandVoiceSummary', 'toneTraits', 'targetAudience', 'industries', 'topics', 'brandKeywords']
         }
       });
 

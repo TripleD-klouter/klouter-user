@@ -575,28 +575,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPostApprovals(tenantId: string, status?: string): Promise<PostApproval[]> {
-    // Join with posts to filter by tenantId
-    const conditions = [eq(posts.tenantId, tenantId)];
+    const conditions = [eq(postApprovals.tenantId, tenantId)];
     if (status) {
-      conditions.push(eq(postApprovals.status, status));
+      conditions.push(eq(postApprovals.approvalStatus, status));
     }
     
     return await db
-      .select({
-        id: postApprovals.id,
-        postId: postApprovals.postId,
-        contentRequestId: postApprovals.contentRequestId,
-        approverId: postApprovals.approverId,
-        status: postApprovals.status,
-        approvedAt: postApprovals.approvedAt,
-        bypassedBy: postApprovals.bypassedBy,
-        bypassReason: postApprovals.bypassReason,
-        approvalNotes: postApprovals.approvalNotes,
-        createdAt: postApprovals.createdAt,
-        updatedAt: postApprovals.updatedAt
-      })
+      .select()
       .from(postApprovals)
-      .innerJoin(posts, eq(postApprovals.postId, posts.id))
       .where(and(...conditions))
       .orderBy(desc(postApprovals.createdAt));
   }
