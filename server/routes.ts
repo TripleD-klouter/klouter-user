@@ -38,7 +38,8 @@ import {
   teamInvitations,
   socialConnectors,
   socialProfiles,
-  tenantSocialProfiles
+  tenantSocialProfiles,
+  brandProfiles
 } from "@shared/schema";
 import Stripe from 'stripe';
 import { 
@@ -837,6 +838,151 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error updating profile:", error);
       res.status(400).json({ error: "Failed to update profile" });
+    }
+  });
+
+  // Export account data endpoint - GDPR compliance
+  app.post("/api/account/export", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user!.id;
+      
+      // Get user data
+      const userData = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!userData.length) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      
+      const user = userData[0];
+      const currentTenantId = user.currentTenantId;
+      
+      // Build export data
+      const exportData: any = {
+        exportDate: new Date().toISOString(),
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          avatarUrl: user.avatarUrl,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+        },
+        tenant: null,
+        posts: [],
+        socialAccounts: [],
+        socialConnectors: [],
+        socialProfiles: [],
+        tenantSocialProfiles: [],
+        brandProfile: null,
+        tenantSettings: null,
+        teamMembers: [],
+      };
+      
+      // If user has a tenant, export tenant data
+      if (currentTenantId) {
+        // Get tenant info
+        const tenantData = await db.select().from(tenants).where(eq(tenants.id, currentTenantId)).limit(1);
+        if (tenantData.length) {
+          exportData.tenant = tenantData[0];
+        }
+        
+        // Get posts
+        const postsData = await db.select().from(posts).where(eq(posts.tenantId, currentTenantId));
+        exportData.posts = postsData;
+        
+        // Get social accounts (legacy accounts for the tenant)
+        const socialAccountsData = await db
+          .select()
+          .from(socialAccounts)
+          .where(eq(socialAccounts.tenantId, currentTenantId));
+        exportData.socialAccounts = socialAccountsData.map(acc => ({
+          ...acc,
+          accessToken: '[REDACTED]',
+          refreshToken: '[REDACTED]',
+        }));
+        
+        // Get social connectors (user's owned connectors)
+        const connectorsData = await db
+          .select()
+          .from(socialConnectors)
+          .where(eq(socialConnectors.userId, userId));
+        exportData.socialConnectors = connectorsData.map(c => ({
+          ...c,
+          accessToken: '[REDACTED]',
+          refreshToken: '[REDACTED]',
+        }));
+        
+        // Get social profiles for the user's connectors
+        if (connectorsData.length > 0) {
+          const connectorIds = connectorsData.map(c => c.id);
+          const profilesData = await db
+            .select()
+            .from(socialProfiles)
+            .where(sql`${socialProfiles.connectorId} = ANY(${connectorIds})`);
+          exportData.socialProfiles = profilesData;
+        }
+        
+        // Get tenant social profiles (shared profiles)
+        const tenantSocialProfilesData = await db
+          .select()
+          .from(tenantSocialProfiles)
+          .where(eq(tenantSocialProfiles.tenantId, currentTenantId));
+        exportData.tenantSocialProfiles = tenantSocialProfilesData;
+        
+        // Get brand profile
+        const brandProfileData = await db.select().from(brandProfiles).where(eq(brandProfiles.tenantId, currentTenantId)).limit(1);
+        if (brandProfileData.length) {
+          exportData.brandProfile = brandProfileData[0];
+        }
+        
+        // Tenant settings are part of the tenant object
+        if (exportData.tenant) {
+          exportData.tenantSettings = {
+            autoApproveAIPosts: exportData.tenant.autoApproveAIPosts,
+            shareDataForAILearning: exportData.tenant.shareDataForAILearning,
+          };
+        }
+        
+        // Get team members (if user is admin)
+        const tenantUserRecord = await db
+          .select({
+            roleKey: roles.roleKey,
+          })
+          .from(tenantUsers)
+          .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+          .where(
+            and(
+              eq(tenantUsers.tenantId, currentTenantId),
+              eq(tenantUsers.userId, userId)
+            )
+          )
+          .limit(1);
+        
+        if (tenantUserRecord.length && (tenantUserRecord[0].roleKey === 'tenant_admin' || tenantUserRecord[0].roleKey === 'admin')) {
+          const teamMembersData = await db
+            .select({
+              userId: tenantUsers.userId,
+              email: users.email,
+              firstName: users.firstName,
+              lastName: users.lastName,
+              roleKey: roles.roleKey,
+              roleName: roles.roleName,
+              joinedAt: tenantUsers.joinedAt,
+              isActive: tenantUsers.isActive,
+            })
+            .from(tenantUsers)
+            .innerJoin(users, eq(tenantUsers.userId, users.id))
+            .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
+            .where(eq(tenantUsers.tenantId, currentTenantId));
+          
+          exportData.teamMembers = teamMembersData;
+        }
+      }
+      
+      res.json(exportData);
+    } catch (error) {
+      console.error("Error exporting account data:", error);
+      res.status(500).json({ error: "Failed to export account data" });
     }
   });
 
