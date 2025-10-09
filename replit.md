@@ -23,12 +23,13 @@ Preferred communication style: Simple, everyday language.
 - **Error Handling**: Centralized with structured responses
 
 ### Database Schema
-- **Core Entities**: Users (company profiles with tier-based billing), Social Accounts (OAuth token management), Posts (content scheduling with platform-specific targeting), Subscriptions (Stripe integration).
+- **Core Entities**: Users (company profiles with tier-based billing), Social Accounts (OAuth token management), Posts (content scheduling with platform-specific targeting), Subscriptions (Stripe integration), Brand Profiles (brand voice and marketing context).
 - **Data Relationships**: User-centric with cascading deletes.
 - **Multi-Tenant Social Architecture**: `social_connectors` (OAuth credentials), `social_profiles` (individual social media profiles), `tenant_social_profiles` (sharing layer with permissions).
 - **Posts Refactoring**: `posts` table now stores one post per social profile, including `profileId`, `platform`, `batchId` (for grouping), and `clientRequestId` (for idempotency).
 - **AI Content Requests**: `contentRequests` table tracks status (`pending`, `processing`, `completed`, `failed`), timestamps, error details, and progress.
 - **AI Learning**: `posts` table extended with `performanceScore`, `engagementRate`, `topicsExtracted`, `industryTag`, `contentType`. `tenants` table includes `shareDataForAILearning` opt-in. `postPerformanceMetrics` stores aggregated benchmarks.
+- **Brand Profiles**: `brandProfiles` table stores comprehensive brand information per tenant including website URL, brand voice summary, tone traits, target audience, industries, topics, brand keywords, communication goals, and document URLs. Features Firecrawl integration for automated brand analysis.
 
 ### Authentication & Authorization
 - **Primary Auth**: Clerk for user and session management.
@@ -46,6 +47,7 @@ Preferred communication style: Simple, everyday language.
 - **Batch-Based Posts Architecture**: Refactored to one-post-per-profile with batch grouping for simplified scheduling and granular status tracking. API endpoints support immediate and scheduled posting with idempotency and transaction safety.
 - **n8n Webhook Feedback System**: Implements asynchronous AI content generation with status tracking. AI endpoints return immediately, and n8n webhooks report status updates and content back to a secure callback. Frontend polls for status updates and provides user feedback via toasts.
 - **Agentic AI Learning System**: Tracks post performance and enables cross-tenant AI learning. Posts are scored based on engagement, reach, and platform-specific metrics. Data is anonymized for cross-tenant learning. API endpoints provide learning context, top performers, and insights for AI content generation. Frontend displays post history with performance metrics and insights.
+- **Brand Profile System with Firecrawl Integration**: Comprehensive brand profile capture during onboarding (6-step wizard) and management in Settings (admin-only). Features automated website analysis using Firecrawl AI to extract brand voice, tone traits, target audience, industries, topics, and keywords from website content. API endpoints (GET, POST, PATCH, analyze) with proper authorization. Supports document URL storage and manual editing of all brand attributes.
 
 ## External Dependencies
 
@@ -65,6 +67,9 @@ Preferred communication style: Simple, everyday language.
 - **X (Twitter) API**: For content publishing and profile management.
 - **Instagram API**: For content publishing and profile management.
 - **Facebook API**: For content publishing and page management.
+
+### AI & Content Analysis
+- **Firecrawl**: Website scraping and AI-powered content extraction for automated brand profile analysis. Extracts brand voice, tone, target audience, and topics from website content.
 
 ### Development Tools
 - **Vite**: Frontend build tool.
