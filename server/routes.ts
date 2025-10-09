@@ -1037,6 +1037,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           
           // If this is the only admin, delete the entire tenant
           if (otherAdmins.length === 0) {
+            // First, set all users' currentTenantId to null for this tenant
+            await db
+              .update(users)
+              .set({ currentTenantId: null })
+              .where(eq(users.currentTenantId, currentTenantId));
+            
             // Delete the entire tenant and all associated data
             // Database cascade deletes will handle:
             // - Social accounts (via tenantId FK)
@@ -1044,8 +1050,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             // - Brand profiles (via tenantId FK)
             // - Tenant settings (via tenantId FK)
             // - Tenant users (via tenantId FK)
+            // - Social connectors (via tenantId FK)
+            // - Tenant social profiles (via tenantId FK)
             // - All related data
-            // users.currentTenantId will be SET NULL due to schema config
             await db.delete(tenants).where(eq(tenants.id, currentTenantId));
           } else {
             // There are other admins, so just remove this user from the tenant
