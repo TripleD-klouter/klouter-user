@@ -144,7 +144,7 @@ export const tenantUsers = pgTable("tenant_users", {
   roleId: uuid("role_id").notNull().references(() => roles.id),
   permissionsLastUpdated: timestamp("permissions_last_updated").default(sql`now()`),
   isActive: boolean("is_active").notNull().default(true),
-  invitedBy: text("invited_by").references(() => users.id),
+  invitedBy: text("invited_by").references(() => users.id, { onDelete: "set null" }),
   invitedAt: timestamp("invited_at"),
   joinedAt: timestamp("joined_at").default(sql`now()`),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
@@ -232,7 +232,7 @@ export const tenantSocialProfiles = pgTable("tenant_social_profiles", {
   profileId: uuid("profile_id").notNull().references(() => socialProfiles.id, { onDelete: "cascade" }),
   canPost: boolean("can_post").notNull().default(true), // Tenant-level posting permission
   canViewAnalytics: boolean("can_view_analytics").notNull().default(true),
-  sharedBy: text("shared_by").notNull().references(() => users.id), // Who shared this profile
+  sharedBy: text("shared_by").references(() => users.id, { onDelete: "set null" }), // Who shared this profile
   sharedAt: timestamp("shared_at").notNull().default(sql`now()`),
   isActive: boolean("is_active").notNull().default(true),
   metadata: jsonb("metadata"), // Additional sharing metadata

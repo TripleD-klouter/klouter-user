@@ -1464,7 +1464,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       // Delete the user record (this cascades to any remaining tenantUsers entries)
-      await db.delete(users).where(eq(users.id, userId));
+      try {
+        const deletedUsers = await db.delete(users).where(eq(users.id, userId)).returning();
+        console.log(`Successfully deleted database user ${userId}, deleted count: ${deletedUsers.length}`);
+      } catch (dbDeleteError: any) {
+        console.error("Error deleting user from database:", dbDeleteError);
+        throw dbDeleteError; // Re-throw to be caught by outer try-catch
+      }
       
       // Delete the user from Clerk
       try {
