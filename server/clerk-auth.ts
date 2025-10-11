@@ -49,49 +49,31 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
       return res.status(403).json({ error: 'User not found' });
     }
 
-    // Get or create user in our database
-    let dbUser = await db.select().from(users).where(eq(users.id, clerkUser.id as any)).limit(1);
-    
-    // If user doesn't exist in our DB, create them
-    if (dbUser.length === 0) {
-      const primaryEmail = clerkUser.emailAddresses.find(email => email.id === clerkUser.primaryEmailAddressId);
-      if (!primaryEmail) {
-        return res.status(400).json({ error: 'User must have a primary email address' });
-      }
-
-      try {
-        // Create user with Clerk ID as the database ID
-        const newUser = await db.insert(users).values({
-          id: clerkUser.id,
-          email: primaryEmail.emailAddress,
-          firstName: clerkUser.firstName || null,
-          lastName: clerkUser.lastName || null,
-          avatarUrl: clerkUser.imageUrl || null,
-        }).returning();
-        
-        dbUser = newUser;
-      } catch (insertError: any) {
-        // If user already exists (e.g., deletion didn't complete), update instead
-        if (insertError?.code === '23505') {
-          console.log(`User ${clerkUser.id} already exists, updating instead`);
-          const updatedUser = await db.update(users)
-            .set({
-              email: primaryEmail.emailAddress,
-              firstName: clerkUser.firstName || null,
-              lastName: clerkUser.lastName || null,
-              avatarUrl: clerkUser.imageUrl || null,
-              currentTenantId: null, // Reset tenant association
-              updatedAt: sql`now()`,
-            })
-            .where(eq(users.id, clerkUser.id as any))
-            .returning();
-          
-          dbUser = updatedUser;
-        } else {
-          throw insertError;
-        }
-      }
+    // Get primary email
+    const primaryEmail = clerkUser.emailAddresses.find(email => email.id === clerkUser.primaryEmailAddressId);
+    if (!primaryEmail) {
+      return res.status(400).json({ error: 'User must have a primary email address' });
     }
+
+    // Upsert user - insert or update if exists (efficient, no error catching needed)
+    const dbUser = await db.insert(users).values({
+      id: clerkUser.id,
+      email: primaryEmail.emailAddress,
+      firstName: clerkUser.firstName || null,
+      lastName: clerkUser.lastName || null,
+      avatarUrl: clerkUser.imageUrl || null,
+    })
+    .onConflictDoUpdate({
+      target: users.id,
+      set: {
+        email: primaryEmail.emailAddress,
+        firstName: clerkUser.firstName || null,
+        lastName: clerkUser.lastName || null,
+        avatarUrl: clerkUser.imageUrl || null,
+        updatedAt: sql`now()`,
+      }
+    })
+    .returning();
 
     // Set user context for RLS policies
     await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUser.id as any}, true)`);
