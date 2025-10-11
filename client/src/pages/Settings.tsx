@@ -241,8 +241,15 @@ export default function Settings() {
         const formData = new FormData();
         formData.append('file', file);
 
+        const token = await window.Clerk?.session?.getToken();
+        const headers: HeadersInit = {};
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
         const response = await fetch('/api/brand-documents/upload', {
           method: 'POST',
+          headers,
           body: formData,
         });
 
@@ -281,8 +288,15 @@ export default function Settings() {
       const filename = url.split('/').pop();
       if (!filename) throw new Error('Invalid filename');
 
+      const token = await window.Clerk?.session?.getToken();
+      const headers: HeadersInit = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
       const response = await fetch(`/api/brand-documents/${encodeURIComponent(filename)}`, {
         method: 'DELETE',
+        headers,
       });
 
       if (!response.ok) {

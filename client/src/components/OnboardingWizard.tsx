@@ -364,8 +364,15 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
         const formData = new FormData();
         formData.append('file', file);
 
+        const token = await window.Clerk?.session?.getToken();
+        const headers: HeadersInit = {};
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
         const response = await fetch('/api/brand-documents/upload', {
           method: 'POST',
+          headers,
           body: formData,
         });
 
@@ -406,8 +413,15 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
 
   const removeFile = async (fileName: string) => {
     try {
+      const token = await window.Clerk?.session?.getToken();
+      const headers: HeadersInit = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
       const response = await fetch(`/api/brand-documents/${encodeURIComponent(fileName)}`, {
         method: 'DELETE',
+        headers,
       });
 
       if (!response.ok) {
