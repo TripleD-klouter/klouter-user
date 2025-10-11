@@ -17,8 +17,8 @@ import {
   AlertDialogHeader, 
   AlertDialogTitle 
 } from "@/components/ui/alert-dialog";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download, Upload, FileText } from "lucide-react";
-import { useUser } from "@clerk/clerk-react";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download, Upload, FileText, LogOut } from "lucide-react";
+import { useUser, useClerk } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -27,6 +27,7 @@ import type { BrandProfile } from "@shared/schema";
 
 export default function Settings() {
   const { user } = useUser();
+  const { signOut } = useClerk();
   const { toast } = useToast();
 
   // Fetch tenant settings
@@ -442,6 +443,22 @@ export default function Settings() {
       toast({
         title: "Confirmation text doesn't match",
         description: "Please type exactly: delete all of my account",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut();
+      toast({
+        title: "Logged out successfully",
+        description: "You have been signed out of your account.",
+      });
+    } catch (error) {
+      toast({
+        title: "Logout failed",
+        description: "An error occurred while logging out. Please try again.",
         variant: "destructive",
       });
     }
@@ -964,10 +981,28 @@ export default function Settings() {
           <CardHeader>
             <CardTitle className="text-destructive">Data & Account Management</CardTitle>
             <CardDescription>
-              Export your data or delete your account
+              Manage your session, export your data, or delete your account
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="flex items-center justify-between p-4 border rounded-lg">
+              <div>
+                <h4 className="text-sm font-medium">Log Out</h4>
+                <p className="text-sm text-muted-foreground">
+                  Sign out of your account on this device
+                </p>
+              </div>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={handleLogout}
+                data-testid="button-logout"
+              >
+                <LogOut className="mr-2 h-4 w-4" />
+                Log Out
+              </Button>
+            </div>
+            <Separator />
             <div className="flex items-center justify-between p-4 border rounded-lg">
               <div>
                 <h4 className="text-sm font-medium">Export My Data</h4>
