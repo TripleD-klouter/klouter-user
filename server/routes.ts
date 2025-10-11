@@ -3719,6 +3719,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ============================================================================
+  // CALENDAR SUGGESTIONS API ENDPOINTS
+  // ============================================================================
+
+  // Get AI-powered calendar suggestions based on past performance
+  app.get("/api/calendar/suggestions", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Import the calendar suggestions service
+      const { generateCalendarSuggestions } = await import('./services/calendarSuggestions');
+      
+      // Generate suggestions
+      const insights = await generateCalendarSuggestions(tenantId);
+      
+      res.json(insights);
+    } catch (error) {
+      console.error("Error generating calendar suggestions:", error);
+      res.status(500).json({ error: "Failed to generate calendar suggestions" });
+    }
+  });
+
+  // ============================================================================
   // AI CONTENT GENERATION API ENDPOINTS (n8n Integration)
   // ============================================================================
 
