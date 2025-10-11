@@ -551,7 +551,60 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!user.length || !user[0].currentTenantId) {
         return res.status(404).json({ error: "Tenant not found" });
       }
+
+      const tenantId = user[0].currentTenantId;
       
+      // Get the tenant to retrieve onboarding data
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      // Save onboarding data to brand profile before clearing it
+      // Only create profile if it doesn't exist to avoid overwriting user edits
+      if (tenant[0].onboardingData) {
+        const onboardingData = tenant[0].onboardingData as any;
+        
+        // Check if brand profile already exists
+        const existingProfile = await db
+          .select()
+          .from(brandProfiles)
+          .where(eq(brandProfiles.tenantId, tenantId))
+          .limit(1);
+
+        // Only create brand profile if it doesn't exist
+        // This prevents overwriting any edits made in Settings
+        if (!existingProfile.length) {
+          const brandProfileData = {
+            tenantId,
+            websiteUrl: onboardingData.websiteUrl || null,
+            brandVoiceSummary: onboardingData.brandVoiceSummary || null,
+            toneTraits: onboardingData.toneTraits || [],
+            targetAudience: onboardingData.targetAudience || null,
+            industries: onboardingData.industries || [],
+            topics: onboardingData.topics || [],
+            brandKeywords: onboardingData.brandKeywords || [],
+            communicationGoals: onboardingData.communicationGoals || [],
+            additionalContext: onboardingData.additionalContext || null,
+            brandDocumentUrls: onboardingData.uploadedFiles?.map((f: any) => f.url) || [],
+          };
+
+          await db
+            .insert(brandProfiles)
+            .values(brandProfileData);
+          
+          console.log(`Created brand profile for tenant ${tenantId} from onboarding data`);
+        } else {
+          console.log(`Brand profile already exists for tenant ${tenantId}, skipping creation to preserve user edits`);
+        }
+      }
+      
+      // Mark onboarding as completed and clear temporary data
       await db
         .update(tenants)
         .set({ 
@@ -560,7 +613,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           onboardingData: null,
           updatedAt: new Date()
         })
-        .where(eq(tenants.id, user[0].currentTenantId));
+        .where(eq(tenants.id, tenantId));
       
       res.json({ success: true, message: "Onboarding completed" });
     } catch (error) {
