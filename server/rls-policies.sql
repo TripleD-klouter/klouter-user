@@ -152,9 +152,7 @@ ALTER TABLE tenant_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE social_connectors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE social_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_social_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE post_performance_metrics ENABLE ROW LEVEL SECURITY;
 
 -- Policies for social_accounts
 CREATE POLICY "Users can view their tenant's social accounts"
@@ -240,18 +238,6 @@ FOR ALL
 USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
 WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
 
--- Policies for invitations
-CREATE POLICY "Users can view their tenant's invitations"
-ON invitations
-FOR SELECT
-USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
-
-CREATE POLICY "Users can manage their tenant's invitations"
-ON invitations
-FOR ALL
-USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
-WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
-
 -- Policies for subscriptions
 CREATE POLICY "Users can view their tenant's subscription"
 ON subscriptions
@@ -264,17 +250,162 @@ FOR ALL
 USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
 WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
 
--- Policies for post_performance_metrics
-CREATE POLICY "Users can view their tenant's performance metrics"
-ON post_performance_metrics
+-- ============================================================================
+-- ADDITIONAL TENANT-SCOPED TABLES
+-- ============================================================================
+
+-- Enable RLS on additional tables
+ALTER TABLE subscription_quotas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscription_quotas FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE data_retention_policies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE data_retention_policies FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE user_consents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_consents FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE notification_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notification_settings FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE tenant_hierarchy ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_hierarchy FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE team_invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE team_invitations FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE post_performance_metrics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE post_performance_metrics FORCE ROW LEVEL SECURITY;
+
+-- Policies for subscription_quotas
+CREATE POLICY "Users can view their tenant's quotas"
+ON subscription_quotas
 FOR SELECT
 USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
 
-CREATE POLICY "Users can manage their tenant's performance metrics"
-ON post_performance_metrics
+CREATE POLICY "Users can manage their tenant's quotas"
+ON subscription_quotas
 FOR ALL
 USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
 WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for audit_events
+-- Note: System-level events (tenant_id IS NULL) can only be inserted by service role
+CREATE POLICY "Users can view their tenant's audit events"
+ON audit_events
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can create audit events for their tenant"
+ON audit_events
+FOR INSERT
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for data_retention_policies
+CREATE POLICY "Users can view their tenant's retention policies"
+ON data_retention_policies
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's retention policies"
+ON data_retention_policies
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for user_consents
+CREATE POLICY "Users can view their own consents"
+ON user_consents
+FOR SELECT
+USING (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+CREATE POLICY "Users can manage their own consents"
+ON user_consents
+FOR ALL
+USING (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+)
+WITH CHECK (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+-- Policies for notification_settings
+CREATE POLICY "Users can view their own notification settings"
+ON notification_settings
+FOR SELECT
+USING (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+CREATE POLICY "Users can manage their own notification settings"
+ON notification_settings
+FOR ALL
+USING (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+)
+WITH CHECK (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+-- Policies for tenant_hierarchy
+CREATE POLICY "Users can view tenant hierarchies involving their tenant"
+ON tenant_hierarchy
+FOR SELECT
+USING (
+  parent_tenant_id = current_setting('app.current_tenant_id', true)::varchar
+  OR child_tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+CREATE POLICY "Users can manage tenant hierarchies for their tenant"
+ON tenant_hierarchy
+FOR ALL
+USING (
+  parent_tenant_id = current_setting('app.current_tenant_id', true)::varchar
+)
+WITH CHECK (
+  parent_tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+-- Policies for team_invitations
+CREATE POLICY "Users can view their tenant's team invitations"
+ON team_invitations
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's team invitations"
+ON team_invitations
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for post_performance_metrics (global aggregated benchmarks)
+-- Note: This table contains anonymized cross-tenant performance data for AI learning
+-- All authenticated users can read (for AI content generation context)
+-- Only service role can write (backend aggregation process)
+CREATE POLICY "Authenticated users can view performance benchmarks"
+ON post_performance_metrics
+FOR SELECT
+TO authenticated
+USING (true);
+
+-- ============================================================================
+-- GLOBAL/REFERENCE TABLES (Minimal or No RLS)
+-- ============================================================================
+-- These tables contain global system data:
+-- - roles: System roles (isSystemRole=true) are global; tenant roles handled by application
+-- - features: Global feature definitions (no RLS needed)
+-- - roleFeatures: Links to roles, access controlled through role system (no RLS needed)
+-- - post_performance_metrics: Has RLS enabled with permissive read-only policy for authenticated users
 
 -- ============================================================================
 -- NOTES ON SERVICE ROLE KEY USAGE
