@@ -99,6 +99,13 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     // Get current tenant for the user  
     const userTenant = await db.select().from(tenantUsers).where(eq(tenantUsers.userId, clerkUser.id as any)).limit(1);
     
+    // Set tenant context for RLS policies
+    // Use currentTenantId from user record, or fall back to first tenant membership
+    const tenantId = dbUser[0]?.currentTenantId || (userTenant.length > 0 ? userTenant[0].tenantId : null);
+    if (tenantId) {
+      await db.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
+    }
+    
     // Set user context for subsequent middleware/routes
     req.user = {
       id: clerkUser.id,

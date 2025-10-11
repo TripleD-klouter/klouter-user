@@ -74,6 +74,209 @@ FOR DELETE
 USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
 
 -- ============================================================================
+-- USERS TABLE RLS POLICIES
+-- ============================================================================
+
+-- Enable RLS on users table
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+
+-- Users can view their own record OR other users in their tenant
+CREATE POLICY "Users can view users in their tenant"
+ON users
+FOR SELECT
+USING (
+  id = current_setting('app.current_user_id', true)::varchar 
+  OR id IN (
+    SELECT user_id FROM tenant_users 
+    WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar
+  )
+);
+
+-- Users can only update their own record
+CREATE POLICY "Users can update their own record"
+ON users
+FOR UPDATE
+USING (id = current_setting('app.current_user_id', true)::varchar)
+WITH CHECK (id = current_setting('app.current_user_id', true)::varchar);
+
+-- ============================================================================
+-- TENANT AND TENANT_USERS TABLE RLS POLICIES
+-- ============================================================================
+
+-- Enable RLS on tenants and tenant_users tables
+ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_users ENABLE ROW LEVEL SECURITY;
+
+-- Users can only view tenants they are members of
+CREATE POLICY "Users can view their tenants"
+ON tenants
+FOR SELECT
+USING (
+  id IN (
+    SELECT tenant_id FROM tenant_users 
+    WHERE user_id = current_setting('app.current_user_id', true)::varchar
+  )
+);
+
+-- Tenants table: tenant isolation only, admin checks at application level
+-- Note: Write operations on tenants table handled by backend with proper admin validation
+CREATE POLICY "Users can update their tenant"
+ON tenants
+FOR UPDATE
+USING (id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Users can view tenant_users for their tenant
+CREATE POLICY "Users can view their tenant's members"
+ON tenant_users
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Tenant_users: tenant isolation only, admin checks at application level
+-- Note: Backend validates admin permissions before INSERT/UPDATE/DELETE operations
+CREATE POLICY "Tenant isolation for member management"
+ON tenant_users
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- ============================================================================
+-- TENANT-SCOPED TABLES RLS POLICIES
+-- ============================================================================
+
+-- Enable RLS on tenant-scoped tables
+ALTER TABLE social_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE brand_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE social_connectors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE social_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_social_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE post_performance_metrics ENABLE ROW LEVEL SECURITY;
+
+-- Policies for social_accounts
+CREATE POLICY "Users can view their tenant's social accounts"
+ON social_accounts
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's social accounts"
+ON social_accounts
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for posts
+CREATE POLICY "Users can view their tenant's posts"
+ON posts
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's posts"
+ON posts
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for brand_profiles
+CREATE POLICY "Users can view their tenant's brand profile"
+ON brand_profiles
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's brand profile"
+ON brand_profiles
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for tenant_settings
+CREATE POLICY "Users can view their tenant's settings"
+ON tenant_settings
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's settings"
+ON tenant_settings
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for social_connectors
+CREATE POLICY "Users can view their tenant's connectors"
+ON social_connectors
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's connectors"
+ON social_connectors
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for social_profiles
+CREATE POLICY "Users can view their tenant's social profiles"
+ON social_profiles
+FOR SELECT
+USING (connector_id IN (SELECT id FROM social_connectors WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar));
+
+CREATE POLICY "Users can manage their tenant's social profiles"
+ON social_profiles
+FOR ALL
+USING (connector_id IN (SELECT id FROM social_connectors WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar))
+WITH CHECK (connector_id IN (SELECT id FROM social_connectors WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar));
+
+-- Policies for tenant_social_profiles
+CREATE POLICY "Users can view their tenant's shared profiles"
+ON tenant_social_profiles
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's shared profiles"
+ON tenant_social_profiles
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for invitations
+CREATE POLICY "Users can view their tenant's invitations"
+ON invitations
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's invitations"
+ON invitations
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for subscriptions
+CREATE POLICY "Users can view their tenant's subscription"
+ON subscriptions
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's subscription"
+ON subscriptions
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- Policies for post_performance_metrics
+CREATE POLICY "Users can view their tenant's performance metrics"
+ON post_performance_metrics
+FOR SELECT
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+CREATE POLICY "Users can manage their tenant's performance metrics"
+ON post_performance_metrics
+FOR ALL
+USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
+WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+
+-- ============================================================================
 -- NOTES ON SERVICE ROLE KEY USAGE
 -- ============================================================================
 --
@@ -94,5 +297,6 @@ USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
 -- - The service_role key must be kept secret and only used by trusted services
 -- - n8n workflows must validate tenant_id from webhook payload
 -- - Frontend uses anon key which enforces RLS policies
+-- - Backend sets app.current_user_id and app.current_tenant_id for RLS context
 --
 -- ============================================================================

@@ -241,6 +241,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const tenantData = insertTenantSchema.parse(req.body);
       
+      // Check if user already has a tenant (idempotency check)
+      const existingUser = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (existingUser.length && existingUser[0].currentTenantId) {
+        // Return existing tenant instead of creating a new one
+        const existingTenant = await db.select().from(tenants).where(eq(tenants.id, existingUser[0].currentTenantId)).limit(1);
+        if (existingTenant.length) {
+          console.log(`User ${req.user!.id} already has tenant ${existingTenant[0].id}, returning existing tenant`);
+          return res.status(200).json(existingTenant[0]);
+        }
+      }
+      
       // Create tenant first to get tenant ID
       const newTenants = await db.insert(tenants).values(tenantData).returning();
       const newTenant = newTenants[0];

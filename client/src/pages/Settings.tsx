@@ -377,15 +377,23 @@ export default function Settings() {
       }
       return await response.json();
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       toast({
         title: "Account deleted",
         description: "Your account has been permanently deleted. You will be logged out.",
       });
-      // Redirect and let Clerk handle session cleanup
-      setTimeout(() => {
+      // Sign out from Clerk to clear the session before redirecting
+      try {
+        await signOut();
+        // Redirect after sign out
+        setTimeout(() => {
+          window.location.href = '/';
+        }, 1000);
+      } catch (error) {
+        console.error("Error signing out after deletion:", error);
+        // Force redirect even if sign out fails
         window.location.href = '/';
-      }, 1000);
+      }
     },
     onError: (error: Error) => {
       toast({
