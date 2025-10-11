@@ -94,13 +94,17 @@ function AuthenticatedApp() {
     "--sidebar-width-icon": "4rem",
   };
 
+  // Hide sidebar during onboarding to keep users focused
+  const shouldShowSidebar = isOnboardingComplete;
+
   return (
     <SidebarProvider style={sidebarStyle as React.CSSProperties}>
       <div className="flex h-screen w-full">
-        <AppSidebar tier={(tenantData as any)?.tenant?.tier || 'basic'} />
+        {shouldShowSidebar && <AppSidebar tier={(tenantData as any)?.tenant?.tier || 'basic'} />}
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
-            <SidebarTrigger data-testid="button-sidebar-toggle" />
+            {shouldShowSidebar && <SidebarTrigger data-testid="button-sidebar-toggle" />}
+            {!shouldShowSidebar && <div />}
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <UserButton 
