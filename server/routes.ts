@@ -1354,6 +1354,74 @@ export async function registerRoutes(app: Express): Promise<Server> {
           
           // If this is the only admin, delete the entire tenant
           if (otherAdmins.length === 0) {
+            // Get tenant data before deletion (for cleanup operations)
+            const tenant = await db
+              .select()
+              .from(tenants)
+              .where(eq(tenants.id, currentTenantId))
+              .limit(1);
+            
+            const tenantData = tenant[0];
+            
+            // Delete Clerk organization if it exists
+            if (tenantData?.clerkOrgId) {
+              try {
+                await clerkClient.organizations.deleteOrganization(tenantData.clerkOrgId);
+                console.log(`Successfully deleted Clerk organization ${tenantData.clerkOrgId}`);
+              } catch (clerkOrgError: any) {
+                console.error("Error deleting Clerk organization:", clerkOrgError);
+                // Continue even if Clerk org deletion fails
+              }
+            }
+            
+            // Delete tenant folder from Supabase storage
+            try {
+              // List all files in the tenant folder
+              const { data: files, error: listError } = await supabase.storage
+                .from('tenant-storage')
+                .list(currentTenantId, {
+                  limit: 1000,
+                  sortBy: { column: 'name', order: 'asc' }
+                });
+              
+              if (!listError && files && files.length > 0) {
+                // Delete all files in the tenant folder
+                const filePaths = files.map(file => `${currentTenantId}/${file.name}`);
+                const { error: deleteError } = await supabase.storage
+                  .from('tenant-storage')
+                  .remove(filePaths);
+                
+                if (deleteError) {
+                  console.error("Error deleting tenant files from storage:", deleteError);
+                } else {
+                  console.log(`Successfully deleted ${filePaths.length} files from tenant folder ${currentTenantId}`);
+                }
+              }
+              
+              // Also delete the brand-docs subfolder if it exists
+              const { data: brandDocs, error: brandDocsListError } = await supabase.storage
+                .from('tenant-storage')
+                .list(`${currentTenantId}/brand-docs`, {
+                  limit: 1000
+                });
+              
+              if (!brandDocsListError && brandDocs && brandDocs.length > 0) {
+                const brandDocPaths = brandDocs.map(file => `${currentTenantId}/brand-docs/${file.name}`);
+                const { error: brandDocsDeleteError } = await supabase.storage
+                  .from('tenant-storage')
+                  .remove(brandDocPaths);
+                
+                if (brandDocsDeleteError) {
+                  console.error("Error deleting brand docs from storage:", brandDocsDeleteError);
+                } else {
+                  console.log(`Successfully deleted ${brandDocPaths.length} brand documents`);
+                }
+              }
+            } catch (storageError) {
+              console.error("Error cleaning up storage:", storageError);
+              // Continue even if storage cleanup fails
+            }
+            
             // First, set all users' currentTenantId to null for this tenant
             await db
               .update(users)
