@@ -276,13 +276,13 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
       await updateTenantNameMutation.mutateAsync(data.companyName);
     }
 
-    // Save progress
-    await saveProgressMutation.mutateAsync(currentStep + 1);
-
     if (currentStep < steps.length - 1) {
+      // Save progress and move to next step
+      await saveProgressMutation.mutateAsync(currentStep + 1);
       setCurrentStep(currentStep + 1);
     } else {
-      // Complete onboarding
+      // On last step - save current progress and complete onboarding
+      await saveProgressMutation.mutateAsync(currentStep);
       await completeOnboardingMutation.mutateAsync();
     }
   };

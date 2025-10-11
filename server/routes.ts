@@ -472,7 +472,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/tenants/onboarding-progress", authenticateClerk, async (req, res) => {
     try {
       const progressSchema = z.object({
-        step: z.number().min(0).max(5),
+        step: z.number().min(0).max(4),
         data: z.record(z.any())
       });
 
@@ -519,7 +519,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await db
         .update(tenants)
         .set({ 
-          onboardingCompleted: true, 
+          onboardingCompleted: true,
+          onboardingStep: 0,
           onboardingData: null,
           updatedAt: new Date()
         })
