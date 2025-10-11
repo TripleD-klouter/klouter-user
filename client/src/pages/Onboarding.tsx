@@ -1,86 +1,95 @@
 import { OnboardingWizard } from "@/components/OnboardingWizard";
-import { useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { useUser, useOrganization } from "@clerk/clerk-react";
 
 export default function Onboarding() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user } = useUser();
+  const { organization } = useOrganization();
   
+  // Check if user has a current tenant
+  const { data: tenantData, isLoading: tenantLoading } = useQuery({
+    queryKey: ['/api/tenants/current'],
+    enabled: !!user?.id,
+  });
+
+  const tenant = (tenantData as any)?.tenant;
+  
+  // Create tenant if user doesn't have one
   const createTenantMutation = useMutation({
-    mutationFn: async (data: any) => {
-      // Create tenant with company information from onboarding
+    mutationFn: async () => {
+      const orgName = organization?.name || user?.fullName || 'My Company';
       const tenantData = {
-        name: data.companyInfo.name,
-        industry: data.companyInfo.industry,
-        description: data.companyInfo.description,
-        metadata: {
-          size: data.companyInfo.size,
-          platforms: data.platforms,
-          goals: data.goals
-        }
+        name: orgName,
       };
       
       const tenantResponse = await apiRequest('POST', '/api/tenants', tenantData);
-      const tenant = await tenantResponse.json();
-      
-      // Create brand profile if any brand data was provided
-      if (data.brandProfile && (data.brandProfile.websiteUrl || data.brandProfile.brandVoiceSummary || 
-          data.brandProfile.industries.length > 0 || data.brandProfile.topics.length > 0 || 
-          data.brandProfile.brandDocumentUrls.length > 0 || data.brandProfile.brandKeywords.length > 0)) {
-        
-        const brandProfileData = {
-          ...data.brandProfile,
-          communicationGoals: data.goals, // Use goals from step 3 as communication goals
-        };
-        
-        await apiRequest('POST', '/api/brand-profiles', brandProfileData);
-      }
-      
-      return tenant;
+      const newTenant = await tenantResponse.json();
+      return newTenant;
     },
-    onSuccess: (tenant) => {
-      // Invalidate queries so app knows user now has a tenant and brand profile
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/tenants/current'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/brand-profiles'] });
-      
-      toast({
-        title: "Welcome to Klouter!",
-        description: `Your workspace "${tenant.name}" has been created successfully.`,
-      });
-      
-      // Redirect to dashboard after successful tenant creation
-      setLocation('/');
     },
     onError: (error: any) => {
       console.error("Tenant creation failed:", error);
       toast({
         title: "Setup Failed",
-        description: "There was an error setting up your workspace. Please try again.",
+        description: "There was an error creating your workspace. Please try again.",
         variant: "destructive",
       });
     }
   });
 
-  const handleComplete = (data: any) => {
-    console.log("Creating tenant with onboarding data:", data);
-    createTenantMutation.mutate(data);
+  // If no tenant exists, create one
+  if (!tenantLoading && !tenant && !createTenantMutation.isPending) {
+    createTenantMutation.mutate();
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Creating your workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const handleComplete = () => {
+    // Invalidate queries so app knows onboarding is complete
+    queryClient.invalidateQueries({ queryKey: ['/api/tenants/onboarding-status'] });
+    queryClient.invalidateQueries({ queryKey: ['/api/tenants/current'] });
+    queryClient.invalidateQueries({ queryKey: ['/api/brand-profiles'] });
+    
+    toast({
+      title: "Welcome to SocialConnect!",
+      description: "Your workspace has been set up successfully.",
+    });
+    
+    // Redirect to dashboard after successful onboarding
+    setLocation('/');
   };
+
+  if (tenantLoading || !tenant) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">
-      <OnboardingWizard onComplete={handleComplete} />
-      {createTenantMutation.isPending && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-background p-6 rounded-lg shadow-lg">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
-              <p>Setting up your workspace...</p>
-            </div>
-          </div>
-        </div>
-      )}
+      <OnboardingWizard 
+        onComplete={handleComplete}
+        clerkOrgName={organization?.name || user?.fullName || 'My Company'}
+        tenantId={tenant.id}
+      />
     </div>
   );
 }

@@ -106,9 +106,37 @@ import { eq, and, or, isNull, sql, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { registerConnectorRoutes } from './connectorRoutes';
 import { firecrawlService } from './services/firecrawlService';
+import { createClient } from '@supabase/supabase-js';
+import multer from 'multer';
+import path from 'path';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2025-08-27.basil',
+});
+
+// Initialize Supabase client for server-side storage operations
+const supabaseUrl = process.env.SUPABASE_URL!;
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false
+  }
+});
+
+// Configure multer for file uploads
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB max
+  },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (ext !== '.md') {
+      return cb(new Error('Only .md files are allowed'));
+    }
+    cb(null, true);
+  }
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -404,6 +432,294 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching current tenant:", error);
       res.status(500).json({ error: "Failed to fetch current tenant" });
+    }
+  });
+
+  // Onboarding Endpoints
+  app.get("/api/tenants/onboarding-status", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, user[0].currentTenantId))
+        .limit(1);
+        
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      res.json({
+        completed: tenant[0].onboardingCompleted,
+        currentStep: tenant[0].onboardingStep,
+        savedData: tenant[0].onboardingData
+      });
+    } catch (error) {
+      console.error("Error fetching onboarding status:", error);
+      res.status(500).json({ error: "Failed to fetch onboarding status" });
+    }
+  });
+
+  app.patch("/api/tenants/onboarding-progress", authenticateClerk, async (req, res) => {
+    try {
+      const progressSchema = z.object({
+        step: z.number().min(0).max(4),
+        data: z.record(z.any())
+      });
+
+      const { step, data } = progressSchema.parse(req.body);
+      
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      await db
+        .update(tenants)
+        .set({ 
+          onboardingStep: step, 
+          onboardingData: data,
+          updatedAt: new Date()
+        })
+        .where(eq(tenants.id, user[0].currentTenantId));
+      
+      res.json({ success: true, message: "Progress saved" });
+    } catch (error) {
+      console.error("Error saving onboarding progress:", error);
+      res.status(500).json({ error: "Failed to save progress" });
+    }
+  });
+
+  app.post("/api/tenants/complete-onboarding", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+      
+      await db
+        .update(tenants)
+        .set({ 
+          onboardingCompleted: true, 
+          onboardingData: null,
+          updatedAt: new Date()
+        })
+        .where(eq(tenants.id, user[0].currentTenantId));
+      
+      res.json({ success: true, message: "Onboarding completed" });
+    } catch (error) {
+      console.error("Error completing onboarding:", error);
+      res.status(500).json({ error: "Failed to complete onboarding" });
+    }
+  });
+
+  app.patch("/api/tenants/:id/name", authenticateClerk, async (req, res) => {
+    try {
+      const nameSchema = z.object({
+        name: z.string().min(1)
+      });
+
+      const { name } = nameSchema.parse(req.body);
+      const tenantId = req.params.id;
+      
+      // Check user has access to this tenant
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || user[0].currentTenantId !== tenantId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      
+      // Update tenant name
+      await db
+        .update(tenants)
+        .set({ name, updatedAt: new Date() })
+        .where(eq(tenants.id, tenantId));
+      
+      // Update Clerk organization name if exists
+      const tenant = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+        
+      if (tenant.length && tenant[0].clerkOrgId) {
+        try {
+          await clerkClient.organizations.updateOrganization(tenant[0].clerkOrgId, {
+            name
+          });
+        } catch (clerkError) {
+          console.error("Error updating Clerk org name:", clerkError);
+          // Continue even if Clerk update fails
+        }
+      }
+      
+      res.json({ success: true, message: "Tenant name updated" });
+    } catch (error) {
+      console.error("Error updating tenant name:", error);
+      res.status(500).json({ error: "Failed to update tenant name" });
+    }
+  });
+
+  app.post("/api/brand-documents/upload", authenticateClerk, upload.single('file'), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file provided" });
+      }
+
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      
+      // Check existing brand documents count
+      const brandProfile = await db
+        .select()
+        .from(brandProfiles)
+        .where(eq(brandProfiles.tenantId, tenantId))
+        .limit(1);
+      
+      const currentUrls = brandProfile[0]?.brandDocumentUrls || [];
+      if (currentUrls.length >= 5) {
+        return res.status(400).json({ error: "Maximum 5 brand documents allowed" });
+      }
+      
+      // Generate unique filename
+      const timestamp = Date.now();
+      const safeFilename = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+      const filename = `${timestamp}_${safeFilename}`;
+      const filePath = `${tenantId}/brand-docs/${filename}`;
+      
+      // Upload to Supabase storage
+      const { data: uploadData, error: uploadError } = await supabase.storage
+        .from('tenant-storage')
+        .upload(filePath, req.file.buffer, {
+          contentType: 'text/markdown',
+          upsert: false
+        });
+      
+      if (uploadError) {
+        throw uploadError;
+      }
+      
+      // Get public URL
+      const { data: { publicUrl } } = supabase.storage
+        .from('tenant-storage')
+        .getPublicUrl(filePath);
+      
+      // Update or create brand profile with new URL
+      if (brandProfile.length > 0) {
+        await db
+          .update(brandProfiles)
+          .set({ 
+            brandDocumentUrls: [...currentUrls, publicUrl],
+            updatedAt: new Date()
+          })
+          .where(eq(brandProfiles.tenantId, tenantId));
+      } else {
+        await db
+          .insert(brandProfiles)
+          .values({
+            tenantId,
+            brandDocumentUrls: [publicUrl]
+          });
+      }
+      
+      res.json({ 
+        success: true, 
+        url: publicUrl,
+        filename: safeFilename
+      });
+    } catch (error) {
+      console.error("Error uploading brand document:", error);
+      if (error instanceof multer.MulterError) {
+        if (error.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({ error: "File too large. Max size is 5MB" });
+        }
+      }
+      res.status(500).json({ error: "Failed to upload document" });
+    }
+  });
+
+  app.delete("/api/brand-documents/:filename", authenticateClerk, async (req, res) => {
+    try {
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1);
+        
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      const tenantId = user[0].currentTenantId;
+      const filename = req.params.filename;
+      const filePath = `${tenantId}/brand-docs/${filename}`;
+      
+      // Delete from Supabase storage
+      const { error: deleteError } = await supabase.storage
+        .from('tenant-storage')
+        .remove([filePath]);
+      
+      if (deleteError) {
+        throw deleteError;
+      }
+      
+      // Update brand profile to remove URL from array
+      const brandProfile = await db
+        .select()
+        .from(brandProfiles)
+        .where(eq(brandProfiles.tenantId, tenantId))
+        .limit(1);
+      
+      if (brandProfile.length && brandProfile[0].brandDocumentUrls) {
+        const updatedUrls = brandProfile[0].brandDocumentUrls.filter(
+          url => !url.includes(filename)
+        );
+        
+        await db
+          .update(brandProfiles)
+          .set({ 
+            brandDocumentUrls: updatedUrls,
+            updatedAt: new Date()
+          })
+          .where(eq(brandProfiles.tenantId, tenantId));
+      }
+      
+      res.json({ success: true, message: "Document deleted" });
+    } catch (error) {
+      console.error("Error deleting brand document:", error);
+      res.status(500).json({ error: "Failed to delete document" });
     }
   });
 

@@ -42,6 +42,11 @@ export const tenants = pgTable("tenants", {
   // AI Learning & Privacy Controls
   shareDataForAILearning: boolean("share_data_for_ai_learning").notNull().default(false), // Opt-in for cross-tenant learning (data always anonymized)
   
+  // Onboarding tracking
+  onboardingCompleted: boolean("onboarding_completed").notNull().default(false), // Track if wizard is complete
+  onboardingStep: integer("onboarding_step").notNull().default(0), // Current step in wizard (0-4)
+  onboardingData: jsonb("onboarding_data"), // Partial wizard data for recovery
+  
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });

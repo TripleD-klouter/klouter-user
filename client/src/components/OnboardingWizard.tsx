@@ -5,96 +5,52 @@ import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useState, useEffect } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { 
   Building, 
-  Users, 
-  Linkedin, 
-  Twitter, 
-  Instagram, 
-  Facebook,
-  CheckCircle,
-  Circle,
-  ArrowRight,
-  ArrowLeft,
   Globe,
+  Users,
   Lightbulb,
-  FileText
+  FileText,
+  Loader2,
+  X,
+  Upload,
+  AlertCircle
 } from "lucide-react";
 
 interface OnboardingWizardProps {
-  onComplete: (data: OnboardingData) => void;
+  onComplete: () => void;
+  clerkOrgName?: string;
+  tenantId?: string;
 }
 
 interface OnboardingData {
-  companyInfo: {
-    name: string;
-    industry: string;
-    size: string;
-    description: string;
-  };
-  platforms: {
-    linkedin: boolean;
-    twitter: boolean;
-    instagram: boolean;
-    facebook: boolean;
-  };
-  goals: string[];
-  brandProfile: {
-    websiteUrl: string;
-    brandVoiceSummary: string;
-    toneTraits: string[];
-    targetAudience: string;
-    industries: string[];
-    topics: string[];
-    brandKeywords: string[];
-    communicationGoals: string[];
-    additionalContext: string;
-    brandDocumentUrls: string[];
-  };
+  companyName: string;
+  industry: string;
+  companySize: string;
+  description: string;
+  websiteUrl: string;
+  brandVoiceSummary: string;
+  toneTraits: string[];
+  targetAudience: string;
+  industries: string[];
+  topics: string[];
+  brandKeywords: string[];
+  additionalContext: string;
+  uploadedFiles: { name: string; url: string }[];
 }
 
-const steps = [
-  { id: 1, title: "Company Information", icon: Building },
-  { id: 2, title: "Connect Platforms", icon: Users },
-  { id: 3, title: "Set Goals", icon: CheckCircle },
-  { id: 4, title: "Brand Voice", icon: Globe },
-  { id: 5, title: "Topics & Industries", icon: Lightbulb },
-  { id: 6, title: "Brand Resources", icon: FileText },
-];
-
-const platformOptions = [
-  { key: "linkedin" as const, name: "LinkedIn", icon: Linkedin, color: "text-blue-600" },
-  { key: "twitter" as const, name: "X (Twitter)", icon: Twitter, color: "text-gray-800 dark:text-gray-200" },
-  { key: "instagram" as const, name: "Instagram", icon: Instagram, color: "text-pink-600" },
-  { key: "facebook" as const, name: "Facebook", icon: Facebook, color: "text-blue-700" },
-];
-
-const goalOptions = [
-  "Increase brand awareness",
-  "Generate leads",
-  "Drive website traffic",
-  "Improve customer engagement",
-  "Build thought leadership",
-  "Launch new products",
-  "Recruit talent",
-  "Share company updates",
-];
-
-const toneTraitOptions = [
-  "Professional",
-  "Casual",
-  "Friendly",
-  "Authoritative",
-  "Playful",
-  "Bold",
-  "Innovative",
-  "Trustworthy",
-  "Data-driven",
-  "Empathetic",
-];
-
-const industryOptions = [
+const INDUSTRY_OPTIONS = [
   "Technology/SaaS",
   "Healthcare",
   "Finance/FinTech",
@@ -104,11 +60,32 @@ const industryOptions = [
   "Real Estate",
   "Marketing/Advertising",
   "Consulting",
-  "Other",
+  "Other"
 ];
 
-const topicOptions = [
-  "AI & Machine Learning",
+const COMPANY_SIZE_OPTIONS = [
+  "1-10",
+  "11-50",
+  "51-200",
+  "201-500",
+  "500+"
+];
+
+const TONE_TRAIT_OPTIONS = [
+  "Professional",
+  "Casual",
+  "Friendly",
+  "Authoritative",
+  "Playful",
+  "Bold",
+  "Innovative",
+  "Trustworthy",
+  "Data-driven",
+  "Empathetic"
+];
+
+const TOPIC_OPTIONS = [
+  "AI & ML",
   "Digital Transformation",
   "Customer Success",
   "Product Innovation",
@@ -117,182 +94,376 @@ const topicOptions = [
   "Company Culture",
   "Case Studies",
   "Best Practices",
-  "News & Updates",
+  "News & Updates"
 ];
 
-export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
-  const [currentStep, setCurrentStep] = useState(1);
+const steps = [
+  { id: 0, title: "Company Information", icon: Building },
+  { id: 1, title: "Website Analysis", icon: Globe },
+  { id: 2, title: "Tone & Audience", icon: Users },
+  { id: 3, title: "Industries & Topics", icon: Lightbulb },
+  { id: 4, title: "Context & Documents", icon: FileText },
+];
+
+export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: OnboardingWizardProps) {
+  const { toast } = useToast();
+  const [currentStep, setCurrentStep] = useState(0);
+  const [keywordInput, setKeywordInput] = useState("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  
   const [data, setData] = useState<OnboardingData>({
-    companyInfo: {
-      name: "",
-      industry: "",
-      size: "",
-      description: "",
-    },
-    platforms: {
-      linkedin: false,
-      twitter: false,
-      instagram: false,
-      facebook: false,
-    },
-    goals: [],
-    brandProfile: {
-      websiteUrl: "",
-      brandVoiceSummary: "",
-      toneTraits: [],
-      targetAudience: "",
-      industries: [],
-      topics: [],
-      brandKeywords: [],
-      communicationGoals: [],
-      additionalContext: "",
-      brandDocumentUrls: [],
-    },
+    companyName: clerkOrgName || "",
+    industry: "",
+    companySize: "",
+    description: "",
+    websiteUrl: "",
+    brandVoiceSummary: "",
+    toneTraits: [],
+    targetAudience: "",
+    industries: [],
+    topics: [],
+    brandKeywords: [],
+    additionalContext: "",
+    uploadedFiles: []
   });
 
-  const progress = (currentStep / steps.length) * 100;
+  // Load saved onboarding data on mount
+  const { data: onboardingStatus } = useQuery<{
+    completed: boolean;
+    currentStep: number;
+    savedData: Partial<OnboardingData> | null;
+  }>({
+    queryKey: ["/api/tenants/onboarding-status"],
+    enabled: true,
+  });
 
-  const handleNext = () => {
-    if (currentStep < steps.length) {
-      setCurrentStep(currentStep + 1);
-    } else {
-      onComplete(data);
+  useEffect(() => {
+    if (onboardingStatus?.savedData) {
+      setData(prev => ({ ...prev, ...onboardingStatus.savedData }));
+      setCurrentStep(onboardingStatus.currentStep || 0);
+    }
+  }, [onboardingStatus]);
+
+  // Save progress mutation
+  const saveProgressMutation = useMutation({
+    mutationFn: async (step: number) => {
+      const response = await apiRequest("PATCH", "/api/tenants/onboarding-progress", {
+        step,
+        data
+      });
+      return response.json();
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: "Failed to save progress",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // Update tenant name mutation
+  const updateTenantNameMutation = useMutation({
+    mutationFn: async (name: string) => {
+      if (!tenantId) return;
+      const response = await apiRequest("PATCH", `/api/tenants/${tenantId}/name`, { name });
+      return response.json();
+    }
+  });
+
+  // Complete onboarding mutation
+  const completeOnboardingMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/tenants/complete-onboarding");
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants/current"] });
+      onComplete();
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to complete onboarding",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // Website analysis
+  const analyzeWebsite = async () => {
+    if (!data.websiteUrl) return;
+
+    // Validate URL
+    try {
+      const url = new URL(data.websiteUrl);
+      if (url.protocol === "file:" || url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+        setAnalysisError("Please enter a valid public website URL");
+        return;
+      }
+    } catch {
+      setAnalysisError("Please enter a valid URL");
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setAnalysisError(null);
+
+    try {
+      const response = await apiRequest("POST", "/api/brand-profiles/analyze", {
+        websiteUrl: data.websiteUrl
+      });
+      const analysis = await response.json();
+
+      setData(prev => ({
+        ...prev,
+        brandVoiceSummary: analysis.brandVoiceSummary || "",
+        toneTraits: analysis.toneTraits || [],
+        targetAudience: analysis.targetAudience || "",
+        industries: analysis.industries || [],
+        topics: analysis.topics || [],
+        brandKeywords: analysis.brandKeywords || []
+      }));
+
+      toast({
+        title: "Success",
+        description: "Website analyzed successfully"
+      });
+    } catch (error) {
+      setAnalysisError(error instanceof Error ? error.message : "Failed to analyze website");
+      toast({
+        title: "Analysis Failed",
+        description: "You can still enter the information manually",
+        variant: "destructive"
+      });
+    } finally {
+      setIsAnalyzing(false);
     }
   };
 
-  const handleBack = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
+  const progress = ((currentStep + 1) / steps.length) * 100;
 
   const isStepValid = () => {
     switch (currentStep) {
+      case 0:
+        return data.companyName && data.industry && data.companySize;
       case 1:
-        return data.companyInfo.name && data.companyInfo.industry && data.companyInfo.size;
+        return data.websiteUrl || data.brandVoiceSummary;
       case 2:
-        return Object.values(data.platforms).some(Boolean);
+        return true; // Optional fields
       case 3:
-        return data.goals.length > 0;
+        return true; // Optional fields
       case 4:
-        return data.brandProfile.websiteUrl || data.brandProfile.brandVoiceSummary;
-      case 5:
-        return data.brandProfile.industries.length > 0 || data.brandProfile.topics.length > 0;
-      case 6:
         return true; // Optional step
       default:
         return false;
     }
   };
 
-  const handlePlatformToggle = (platform: keyof typeof data.platforms) => {
-    setData(prev => ({
-      ...prev,
-      platforms: {
-        ...prev.platforms,
-        [platform]: !prev.platforms[platform],
-      },
-    }));
-  };
+  const handleNext = async () => {
+    if (!isStepValid()) {
+      toast({
+        title: "Required Fields",
+        description: "Please fill in all required fields",
+        variant: "destructive"
+      });
+      return;
+    }
 
-  const handleGoalToggle = (goal: string) => {
-    setData(prev => ({
-      ...prev,
-      goals: prev.goals.includes(goal)
-        ? prev.goals.filter(g => g !== goal)
-        : [...prev.goals, goal],
-    }));
-  };
+    // Update tenant name if changed on screen 0
+    if (currentStep === 0 && data.companyName !== clerkOrgName) {
+      await updateTenantNameMutation.mutateAsync(data.companyName);
+    }
 
-  const handleToneTraitToggle = (trait: string) => {
-    setData(prev => ({
-      ...prev,
-      brandProfile: {
-        ...prev.brandProfile,
-        toneTraits: prev.brandProfile.toneTraits.includes(trait)
-          ? prev.brandProfile.toneTraits.filter(t => t !== trait)
-          : [...prev.brandProfile.toneTraits, trait],
-      },
-    }));
-  };
+    // Save progress
+    await saveProgressMutation.mutateAsync(currentStep + 1);
 
-  const handleIndustryToggle = (industry: string) => {
-    setData(prev => ({
-      ...prev,
-      brandProfile: {
-        ...prev.brandProfile,
-        industries: prev.brandProfile.industries.includes(industry)
-          ? prev.brandProfile.industries.filter(i => i !== industry)
-          : [...prev.brandProfile.industries, industry],
-      },
-    }));
-  };
-
-  const handleTopicToggle = (topic: string) => {
-    setData(prev => ({
-      ...prev,
-      brandProfile: {
-        ...prev.brandProfile,
-        topics: prev.brandProfile.topics.includes(topic)
-          ? prev.brandProfile.topics.filter(t => t !== topic)
-          : [...prev.brandProfile.topics, topic],
-      },
-    }));
-  };
-
-  const handleKeywordAdd = (keyword: string) => {
-    if (keyword && !data.brandProfile.brandKeywords.includes(keyword)) {
-      setData(prev => ({
-        ...prev,
-        brandProfile: {
-          ...prev.brandProfile,
-          brandKeywords: [...prev.brandProfile.brandKeywords, keyword],
-        },
-      }));
+    if (currentStep < steps.length - 1) {
+      setCurrentStep(currentStep + 1);
+    } else {
+      // Complete onboarding
+      await completeOnboardingMutation.mutateAsync();
     }
   };
 
-  const handleKeywordRemove = (keyword: string) => {
+  const handleBack = async () => {
+    if (currentStep > 0) {
+      await saveProgressMutation.mutateAsync(currentStep - 1);
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const toggleArrayItem = (array: string[], item: string, setter: (value: string[]) => void) => {
+    if (array.includes(item)) {
+      setter(array.filter(i => i !== item));
+    } else {
+      setter([...array, item]);
+    }
+  };
+
+  const addKeyword = () => {
+    if (keywordInput && !data.brandKeywords.includes(keywordInput)) {
+      setData(prev => ({
+        ...prev,
+        brandKeywords: [...prev.brandKeywords, keywordInput]
+      }));
+      setKeywordInput("");
+    }
+  };
+
+  const removeKeyword = (keyword: string) => {
     setData(prev => ({
       ...prev,
-      brandProfile: {
-        ...prev.brandProfile,
-        brandKeywords: prev.brandProfile.brandKeywords.filter(k => k !== keyword),
-      },
+      brandKeywords: prev.brandKeywords.filter(k => k !== keyword)
     }));
   };
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+
+    const validFiles: File[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      
+      // Validate file type
+      if (!file.name.endsWith('.md')) {
+        toast({
+          title: "Invalid File",
+          description: `${file.name} is not a .md file`,
+          variant: "destructive"
+        });
+        continue;
+      }
+
+      // Validate file size (5MB)
+      if (file.size > 5 * 1024 * 1024) {
+        toast({
+          title: "File Too Large",
+          description: `${file.name} exceeds 5MB`,
+          variant: "destructive"
+        });
+        continue;
+      }
+
+      validFiles.push(file);
+    }
+
+    // Check total count
+    if (data.uploadedFiles.length + validFiles.length > 5) {
+      toast({
+        title: "Too Many Files",
+        description: "Maximum 5 files allowed",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Upload files to server
+    for (const file of validFiles) {
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const response = await fetch('/api/brand-documents/upload', {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(errorData.error || 'Upload failed');
+        }
+
+        const result = await response.json();
+        
+        // Add to uploaded files list
+        setData(prev => ({
+          ...prev,
+          uploadedFiles: [...prev.uploadedFiles, {
+            name: result.filename,
+            url: result.url
+          }]
+        }));
+
+        toast({
+          title: "File Uploaded",
+          description: `${file.name} uploaded successfully`,
+        });
+      } catch (error) {
+        console.error('File upload error:', error);
+        toast({
+          title: "Upload Failed",
+          description: error instanceof Error ? error.message : 'Failed to upload file',
+          variant: "destructive"
+        });
+      }
+    }
+
+    // Reset file input
+    e.target.value = '';
+  };
+
+  const removeFile = async (fileName: string) => {
+    try {
+      const response = await fetch(`/api/brand-documents/${encodeURIComponent(fileName)}`, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Delete failed');
+      }
+
+      setData(prev => ({
+        ...prev,
+        uploadedFiles: prev.uploadedFiles.filter(f => f.name !== fileName)
+      }));
+
+      toast({
+        title: "File Deleted",
+        description: `${fileName} removed successfully`,
+      });
+    } catch (error) {
+      console.error('File delete error:', error);
+      toast({
+        title: "Delete Failed",
+        description: error instanceof Error ? error.message : 'Failed to delete file',
+        variant: "destructive"
+      });
+    }
+  };
+
   return (
-    <div className="max-w-2xl mx-auto p-6" data-testid="onboarding-wizard">
+    <div className="max-w-3xl mx-auto p-6" data-testid="onboarding-wizard">
       {/* Progress Header */}
       <div className="mb-8">
         <div className="flex items-center justify-between mb-4">
-          <h1 className="text-2xl font-bold">Welcome to SocialConnect</h1>
-          <Badge variant="outline">
-            Step {currentStep} of {steps.length}
+          <h1 className="text-2xl font-bold">Setup Your Account</h1>
+          <Badge variant="outline" data-testid="badge-step-indicator">
+            Step {currentStep + 1} of {steps.length}
           </Badge>
         </div>
-        <Progress value={progress} className="mb-4" data-testid="progress-onboarding" />
-        <div className="flex justify-between">
+        <Progress value={progress} className="mb-6" data-testid="progress-onboarding" />
+        
+        {/* Step indicators */}
+        <div className="flex justify-between gap-2">
           {steps.map((step) => {
             const Icon = step.icon;
             const isActive = step.id === currentStep;
             const isCompleted = step.id < currentStep;
             
             return (
-              <div key={step.id} className="flex items-center">
+              <div key={step.id} className="flex flex-col items-center flex-1 min-w-0">
                 <div className={`
-                  flex items-center justify-center w-8 h-8 rounded-full border-2
+                  flex items-center justify-center w-10 h-10 rounded-full border-2 mb-2
                   ${isCompleted ? 'bg-primary border-primary text-primary-foreground' :
                     isActive ? 'border-primary text-primary' : 'border-muted text-muted-foreground'}
                 `}>
-                  {isCompleted ? (
-                    <CheckCircle className="h-4 w-4" />
-                  ) : (
-                    <Icon className="h-4 w-4" />
-                  )}
+                  <Icon className="h-5 w-5" />
                 </div>
-                <span className={`ml-2 text-sm ${isActive ? 'font-medium' : 'text-muted-foreground'}`}>
+                <span className={`text-xs text-center ${isActive ? 'font-medium' : 'text-muted-foreground'}`}>
                   {step.title}
                 </span>
               </div>
@@ -304,21 +475,18 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       {/* Step Content */}
       <Card>
         <CardHeader>
-          <CardTitle>{steps[currentStep - 1].title}</CardTitle>
+          <CardTitle>{steps[currentStep].title}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Step 1: Company Information */}
-          {currentStep === 1 && (
+          {/* Screen 0: Company Information */}
+          {currentStep === 0 && (
             <div className="space-y-4">
               <div>
                 <Label htmlFor="company-name">Company Name *</Label>
                 <Input
                   id="company-name"
-                  value={data.companyInfo.name}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    companyInfo: { ...prev.companyInfo, name: e.target.value }
-                  }))}
+                  value={data.companyName}
+                  onChange={(e) => setData(prev => ({ ...prev, companyName: e.target.value }))}
                   placeholder="Enter your company name"
                   data-testid="input-company-name"
                 />
@@ -326,396 +494,344 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
               
               <div>
                 <Label htmlFor="industry">Industry *</Label>
-                <Input
-                  id="industry"
-                  value={data.companyInfo.industry}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    companyInfo: { ...prev.companyInfo, industry: e.target.value }
-                  }))}
-                  placeholder="e.g., Technology, Healthcare, Finance"
-                  data-testid="input-industry"
-                />
+                <Select
+                  value={data.industry}
+                  onValueChange={(value) => setData(prev => ({ ...prev, industry: value }))}
+                >
+                  <SelectTrigger id="industry" data-testid="select-industry">
+                    <SelectValue placeholder="Select your industry" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {INDUSTRY_OPTIONS.map(option => (
+                      <SelectItem key={option} value={option} data-testid={`option-industry-${option}`}>
+                        {option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               
               <div>
                 <Label htmlFor="company-size">Company Size *</Label>
-                <Input
-                  id="company-size"
-                  value={data.companyInfo.size}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    companyInfo: { ...prev.companyInfo, size: e.target.value }
-                  }))}
-                  placeholder="e.g., 1-10, 11-50, 51-200, 200+"
-                  data-testid="input-company-size"
-                />
+                <Select
+                  value={data.companySize}
+                  onValueChange={(value) => setData(prev => ({ ...prev, companySize: value }))}
+                >
+                  <SelectTrigger id="company-size" data-testid="select-company-size">
+                    <SelectValue placeholder="Select company size" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COMPANY_SIZE_OPTIONS.map(option => (
+                      <SelectItem key={option} value={option} data-testid={`option-size-${option}`}>
+                        {option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               
               <div>
-                <Label htmlFor="description">Company Description</Label>
+                <Label htmlFor="description">Company Description (Optional)</Label>
                 <Textarea
                   id="description"
-                  value={data.companyInfo.description}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    companyInfo: { ...prev.companyInfo, description: e.target.value }
-                  }))}
+                  value={data.description}
+                  onChange={(e) => setData(prev => ({ ...prev, description: e.target.value }))}
                   placeholder="Tell us about your company..."
+                  rows={4}
                   data-testid="textarea-description"
                 />
               </div>
             </div>
           )}
 
-          {/* Step 2: Connect Platforms */}
-          {currentStep === 2 && (
+          {/* Screen 1: Website Analysis */}
+          {currentStep === 1 && (
             <div className="space-y-4">
-              <p className="text-muted-foreground">
-                Select the social media platforms you'd like to connect:
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {platformOptions.map((platform) => {
-                  const Icon = platform.icon;
-                  const isSelected = data.platforms[platform.key];
-                  
-                  return (
-                    <Card
-                      key={platform.key}
-                      className={`cursor-pointer hover-elevate ${
-                        isSelected ? 'ring-2 ring-primary' : ''
-                      }`}
-                      onClick={() => handlePlatformToggle(platform.key)}
-                      data-testid={`card-platform-${platform.key}`}
-                    >
-                      <CardContent className="flex items-center p-4">
-                        <Icon className={`h-6 w-6 mr-3 ${platform.color}`} />
-                        <span className="font-medium flex-1">{platform.name}</span>
-                        {isSelected ? (
-                          <CheckCircle className="h-5 w-5 text-primary" />
-                        ) : (
-                          <Circle className="h-5 w-5 text-muted-foreground" />
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Step 3: Set Goals */}
-          {currentStep === 3 && (
-            <div className="space-y-4">
-              <p className="text-muted-foreground">
-                What are your main social media goals? (Select all that apply)
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {goalOptions.map((goal) => {
-                  const isSelected = data.goals.includes(goal);
-                  
-                  return (
-                    <Card
-                      key={goal}
-                      className={`cursor-pointer hover-elevate ${
-                        isSelected ? 'ring-2 ring-primary' : ''
-                      }`}
-                      onClick={() => handleGoalToggle(goal)}
-                      data-testid={`card-goal-${goal.toLowerCase().replace(/\s+/g, '-')}`}
-                    >
-                      <CardContent className="flex items-center p-3">
-                        <span className="flex-1">{goal}</span>
-                        {isSelected ? (
-                          <CheckCircle className="h-4 w-4 text-primary" />
-                        ) : (
-                          <Circle className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Step 4: Brand Voice */}
-          {currentStep === 4 && (
-            <div className="space-y-4">
-              <p className="text-muted-foreground">
-                Help us understand your brand voice and style
-              </p>
-              
               <div>
-                <Label htmlFor="website-url">Website URL</Label>
-                <Input
-                  id="website-url"
-                  type="url"
-                  value={data.brandProfile.websiteUrl}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    brandProfile: { ...prev.brandProfile, websiteUrl: e.target.value }
-                  }))}
-                  placeholder="https://yourcompany.com"
-                  data-testid="input-website-url"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  We'll analyze your website to understand your brand voice
-                </p>
+                <Label htmlFor="website-url">Website URL *</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="website-url"
+                    type="url"
+                    value={data.websiteUrl}
+                    onChange={(e) => {
+                      setData(prev => ({ ...prev, websiteUrl: e.target.value }));
+                      setAnalysisError(null);
+                    }}
+                    placeholder="https://example.com"
+                    data-testid="input-website-url"
+                  />
+                  <Button
+                    onClick={analyzeWebsite}
+                    disabled={!data.websiteUrl || isAnalyzing}
+                    data-testid="button-analyze-website"
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Analyzing...
+                      </>
+                    ) : (
+                      "Analyze Website"
+                    )}
+                  </Button>
+                </div>
+                {analysisError && (
+                  <div className="flex items-center gap-2 mt-2 text-sm text-destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <span data-testid="text-analysis-error">{analysisError}</span>
+                  </div>
+                )}
               </div>
 
               <div>
-                <Label htmlFor="brand-voice">Brand Voice Description</Label>
+                <Label htmlFor="brand-voice">Brand Voice Summary</Label>
                 <Textarea
                   id="brand-voice"
-                  value={data.brandProfile.brandVoiceSummary}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    brandProfile: { ...prev.brandProfile, brandVoiceSummary: e.target.value }
-                  }))}
-                  placeholder="Describe your brand's communication style (e.g., We're innovative and customer-focused...)"
+                  value={data.brandVoiceSummary}
+                  onChange={(e) => setData(prev => ({ ...prev, brandVoiceSummary: e.target.value }))}
+                  placeholder="Describe your brand's personality and communication style..."
+                  rows={4}
                   data-testid="textarea-brand-voice"
                 />
+                <p className="text-sm text-muted-foreground mt-1">
+                  {data.brandVoiceSummary ? "Edit as needed" : "Will be auto-filled after website analysis or enter manually"}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Screen 2: Tone & Audience */}
+          {currentStep === 2 && (
+            <div className="space-y-4">
+              <div>
+                <Label>Tone Traits</Label>
+                <p className="text-sm text-muted-foreground mb-3">
+                  Select traits that describe your brand's tone
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {TONE_TRAIT_OPTIONS.map(trait => (
+                    <Badge
+                      key={trait}
+                      variant={data.toneTraits.includes(trait) ? "default" : "outline"}
+                      className="cursor-pointer hover-elevate"
+                      onClick={() => toggleArrayItem(
+                        data.toneTraits,
+                        trait,
+                        (newTraits) => setData(prev => ({ ...prev, toneTraits: newTraits }))
+                      )}
+                      data-testid={`badge-tone-${trait}`}
+                    >
+                      {trait}
+                    </Badge>
+                  ))}
+                </div>
               </div>
 
               <div>
                 <Label htmlFor="target-audience">Target Audience</Label>
-                <Input
+                <Textarea
                   id="target-audience"
-                  value={data.brandProfile.targetAudience}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    brandProfile: { ...prev.brandProfile, targetAudience: e.target.value }
-                  }))}
-                  placeholder="e.g., B2B decision makers, Small business owners"
-                  data-testid="input-target-audience"
+                  value={data.targetAudience}
+                  onChange={(e) => setData(prev => ({ ...prev, targetAudience: e.target.value }))}
+                  placeholder="Describe who you're speaking to..."
+                  rows={4}
+                  data-testid="textarea-target-audience"
                 />
+              </div>
+            </div>
+          )}
+
+          {/* Screen 3: Industries, Topics & Keywords */}
+          {currentStep === 3 && (
+            <div className="space-y-6">
+              <div>
+                <Label>Industries</Label>
+                <p className="text-sm text-muted-foreground mb-3">
+                  Select relevant industries
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {INDUSTRY_OPTIONS.map(industry => (
+                    <Badge
+                      key={industry}
+                      variant={data.industries.includes(industry) ? "default" : "outline"}
+                      className="cursor-pointer hover-elevate"
+                      onClick={() => toggleArrayItem(
+                        data.industries,
+                        industry,
+                        (newIndustries) => setData(prev => ({ ...prev, industries: newIndustries }))
+                      )}
+                      data-testid={`badge-industry-${industry}`}
+                    >
+                      {industry}
+                    </Badge>
+                  ))}
+                </div>
               </div>
 
               <div>
-                <Label>Tone Traits (Select all that apply)</Label>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
-                  {toneTraitOptions.map((trait) => {
-                    const isSelected = data.brandProfile.toneTraits.includes(trait);
-                    return (
-                      <Badge
-                        key={trait}
-                        variant={isSelected ? "default" : "outline"}
-                        className="cursor-pointer justify-center hover-elevate"
-                        onClick={() => handleToneTraitToggle(trait)}
-                        data-testid={`badge-tone-${trait.toLowerCase()}`}
-                      >
-                        {trait}
-                      </Badge>
-                    );
-                  })}
+                <Label>Topics</Label>
+                <p className="text-sm text-muted-foreground mb-3">
+                  Select topics you focus on
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {TOPIC_OPTIONS.map(topic => (
+                    <Badge
+                      key={topic}
+                      variant={data.topics.includes(topic) ? "default" : "outline"}
+                      className="cursor-pointer hover-elevate"
+                      onClick={() => toggleArrayItem(
+                        data.topics,
+                        topic,
+                        (newTopics) => setData(prev => ({ ...prev, topics: newTopics }))
+                      )}
+                      data-testid={`badge-topic-${topic}`}
+                    >
+                      {topic}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="keywords">Brand Keywords</Label>
+                <p className="text-sm text-muted-foreground mb-2">
+                  Enter keywords and press Enter to add
+                </p>
+                <Input
+                  id="keywords"
+                  value={keywordInput}
+                  onChange={(e) => setKeywordInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addKeyword();
+                    }
+                  }}
+                  placeholder="Type a keyword and press Enter"
+                  data-testid="input-keyword"
+                />
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {data.brandKeywords.map(keyword => (
+                    <Badge
+                      key={keyword}
+                      variant="secondary"
+                      className="gap-1"
+                      data-testid={`badge-keyword-${keyword}`}
+                    >
+                      {keyword}
+                      <X
+                        className="h-3 w-3 cursor-pointer hover:text-destructive"
+                        onClick={() => removeKeyword(keyword)}
+                        data-testid={`button-remove-keyword-${keyword}`}
+                      />
+                    </Badge>
+                  ))}
                 </div>
               </div>
             </div>
           )}
 
-          {/* Step 5: Topics & Industries */}
-          {currentStep === 5 && (
-            <div className="space-y-4">
-              <p className="text-muted-foreground">
-                Select your industries and key topics
-              </p>
-              
+          {/* Screen 4: Context & Documents */}
+          {currentStep === 4 && (
+            <div className="space-y-6">
               <div>
-                <Label>Industries (Select all that apply)</Label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
-                  {industryOptions.map((industry) => {
-                    const isSelected = data.brandProfile.industries.includes(industry);
-                    return (
-                      <Card
-                        key={industry}
-                        className={`cursor-pointer hover-elevate ${
-                          isSelected ? 'ring-2 ring-primary' : ''
-                        }`}
-                        onClick={() => handleIndustryToggle(industry)}
-                        data-testid={`card-industry-${industry.toLowerCase().replace(/\s+/g, '-')}`}
-                      >
-                        <CardContent className="flex items-center p-3">
-                          <span className="flex-1">{industry}</span>
-                          {isSelected ? (
-                            <CheckCircle className="h-4 w-4 text-primary" />
-                          ) : (
-                            <Circle className="h-4 w-4 text-muted-foreground" />
-                          )}
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <Label>Key Topics (Select all that apply)</Label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
-                  {topicOptions.map((topic) => {
-                    const isSelected = data.brandProfile.topics.includes(topic);
-                    return (
-                      <Card
-                        key={topic}
-                        className={`cursor-pointer hover-elevate ${
-                          isSelected ? 'ring-2 ring-primary' : ''
-                        }`}
-                        onClick={() => handleTopicToggle(topic)}
-                        data-testid={`card-topic-${topic.toLowerCase().replace(/\s+/g, '-')}`}
-                      >
-                        <CardContent className="flex items-center p-3">
-                          <span className="flex-1 text-sm">{topic}</span>
-                          {isSelected ? (
-                            <CheckCircle className="h-4 w-4 text-primary" />
-                          ) : (
-                            <Circle className="h-4 w-4 text-muted-foreground" />
-                          )}
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Step 6: Brand Resources */}
-          {currentStep === 6 && (
-            <div className="space-y-4">
-              <p className="text-muted-foreground">
-                Add brand keywords to help personalize your content (optional)
-              </p>
-              
-              <div>
-                <Label htmlFor="brand-keywords">Brand Keywords</Label>
-                <Input
-                  id="brand-keywords"
-                  placeholder="Enter a keyword and press Enter"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const value = e.currentTarget.value.trim();
-                      if (value) {
-                        handleKeywordAdd(value);
-                        e.currentTarget.value = '';
-                      }
-                    }
-                  }}
-                  data-testid="input-brand-keywords"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  e.g., innovation, customer-first, digital transformation
-                </p>
-                
-                {data.brandProfile.brandKeywords.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {data.brandProfile.brandKeywords.map((keyword) => (
-                      <Badge
-                        key={keyword}
-                        variant="secondary"
-                        className="cursor-pointer"
-                        onClick={() => handleKeywordRemove(keyword)}
-                        data-testid={`badge-keyword-${keyword}`}
-                      >
-                        {keyword} ×
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <Label htmlFor="brand-document-url">Brand Document URLs (Optional)</Label>
-                <Input
-                  id="brand-document-url"
-                  placeholder="Enter document URL and press Enter"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const value = e.currentTarget.value.trim();
-                      if (value) {
-                        setData(prev => ({
-                          ...prev,
-                          brandProfile: {
-                            ...prev.brandProfile,
-                            brandDocumentUrls: [...prev.brandProfile.brandDocumentUrls, value],
-                          },
-                        }));
-                        e.currentTarget.value = '';
-                      }
-                    }
-                  }}
-                  data-testid="input-brand-document-url"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Add URLs to brand guidelines, style guides, or marketing documents
-                </p>
-                
-                {data.brandProfile.brandDocumentUrls.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {data.brandProfile.brandDocumentUrls.map((url, index) => (
-                      <Badge
-                        key={url}
-                        variant="secondary"
-                        className="cursor-pointer"
-                        onClick={() => {
-                          setData(prev => ({
-                            ...prev,
-                            brandProfile: {
-                              ...prev.brandProfile,
-                              brandDocumentUrls: prev.brandProfile.brandDocumentUrls.filter((_, i) => i !== index),
-                            },
-                          }));
-                        }}
-                        data-testid={`badge-document-url-${index}`}
-                      >
-                        {url.length > 30 ? url.substring(0, 30) + '...' : url} ×
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <Label htmlFor="additional-context">Additional Context</Label>
+                <Label htmlFor="additional-context">Additional Context (Optional)</Label>
                 <Textarea
                   id="additional-context"
-                  value={data.brandProfile.additionalContext}
-                  onChange={(e) => setData(prev => ({
-                    ...prev,
-                    brandProfile: { ...prev.brandProfile, additionalContext: e.target.value }
-                  }))}
-                  placeholder="Any other information about your brand, messaging guidelines, or content preferences..."
+                  value={data.additionalContext}
+                  onChange={(e) => setData(prev => ({ ...prev, additionalContext: e.target.value }))}
+                  placeholder="Any other relevant information about your brand..."
+                  rows={4}
                   data-testid="textarea-additional-context"
                 />
               </div>
 
-              <div className="bg-muted p-4 rounded-lg">
-                <p className="text-sm text-muted-foreground">
-                  💡 <strong>Tip:</strong> You can upload files to object storage later from your settings.
+              <div>
+                <Label>Brand Documents (Optional)</Label>
+                <p className="text-sm text-muted-foreground mb-3">
+                  Upload .md files (max 5 files, 5MB each)
                 </p>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="file"
+                      accept=".md"
+                      multiple
+                      onChange={handleFileUpload}
+                      disabled={data.uploadedFiles.length >= 5}
+                      className="hidden"
+                      id="file-upload"
+                      data-testid="input-file-upload"
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={() => document.getElementById("file-upload")?.click()}
+                      disabled={data.uploadedFiles.length >= 5}
+                      data-testid="button-upload-files"
+                    >
+                      <Upload className="mr-2 h-4 w-4" />
+                      Upload Files
+                    </Button>
+                    <span className="text-sm text-muted-foreground">
+                      {data.uploadedFiles.length}/5 files
+                    </span>
+                  </div>
+
+                  {data.uploadedFiles.length > 0 && (
+                    <div className="space-y-2">
+                      {data.uploadedFiles.map((file, index) => (
+                        <div
+                          key={index}
+                          className="flex items-center justify-between p-3 border rounded-md"
+                          data-testid={`file-item-${index}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-muted-foreground" />
+                            <span className="text-sm">{file.name}</span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeFile(file.name)}
+                            data-testid={`button-remove-file-${index}`}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
 
           {/* Navigation Buttons */}
-          <div className="flex justify-between pt-6">
+          <div className="flex justify-between pt-6 border-t">
             <Button
               variant="outline"
               onClick={handleBack}
-              disabled={currentStep === 1}
+              disabled={currentStep === 0 || saveProgressMutation.isPending}
               data-testid="button-back"
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
               Back
             </Button>
-            
             <Button
               onClick={handleNext}
-              disabled={!isStepValid()}
+              disabled={!isStepValid() || saveProgressMutation.isPending || completeOnboardingMutation.isPending}
               data-testid="button-next"
             >
-              {currentStep === steps.length ? 'Complete Setup' : 'Next'}
-              {currentStep < steps.length && <ArrowRight className="h-4 w-4 ml-2" />}
+              {saveProgressMutation.isPending || completeOnboardingMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : currentStep === steps.length - 1 ? (
+                "Complete Setup"
+              ) : (
+                "Next"
+              )}
             </Button>
           </div>
         </CardContent>

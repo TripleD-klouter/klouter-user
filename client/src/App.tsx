@@ -58,17 +58,33 @@ function AuthenticatedApp() {
   // Check if user has a current tenant
   const { data: tenantData, isLoading: tenantLoading } = useQuery({
     queryKey: ['/api/tenants/current'],
-    enabled: !!user?.id, // Only run when user is available
+    enabled: !!user?.id,
   });
 
-  // If user doesn't have a tenant, redirect to onboarding
-  if (!tenantLoading && !(tenantData as any)?.tenant && location !== '/onboarding') {
+  // Check onboarding status
+  const { data: onboardingData, isLoading: onboardingLoading } = useQuery({
+    queryKey: ['/api/tenants/onboarding-status'],
+    enabled: !!(tenantData as any)?.tenant,
+  });
+
+  const tenant = (tenantData as any)?.tenant;
+  const isOnboardingComplete = (onboardingData as any)?.completed;
+  const isLoading = tenantLoading || onboardingLoading;
+
+  // If user doesn't have a tenant, redirect to onboarding (tenant creation)
+  if (!tenantLoading && !tenant && location !== '/onboarding') {
+    setLocation('/onboarding');
+    return null;
+  }
+
+  // If user has a tenant but hasn't completed onboarding, redirect to onboarding wizard
+  if (!isLoading && tenant && !isOnboardingComplete && location !== '/onboarding') {
     setLocation('/onboarding');
     return null;
   }
 
   // If user has completed onboarding but is on onboarding page, redirect to home
-  if (!tenantLoading && (tenantData as any)?.tenant && location === '/onboarding') {
+  if (!isLoading && tenant && isOnboardingComplete && location === '/onboarding') {
     setLocation('/');
     return null;
   }
