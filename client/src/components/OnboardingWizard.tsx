@@ -111,6 +111,7 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
   const [keywordInput, setKeywordInput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   
   const [data, setData] = useState<OnboardingData>({
     companyName: clerkOrgName || "",
@@ -323,92 +324,96 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
     const files = e.target.files;
     if (!files) return;
 
+    setIsUploadingFiles(true);
     let uploadCount = 0;
     const currentCount = data.uploadedFiles.length;
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      
-      // Check total count with running counter
-      if (currentCount + uploadCount >= 5) {
-        toast({
-          title: "Too Many Files",
-          description: "Maximum 5 files allowed",
-          variant: "destructive"
-        });
-        break;
-      }
-      
-      // Validate file type
-      if (!file.name.endsWith('.md')) {
-        toast({
-          title: "Invalid File",
-          description: `${file.name} is not a .md file`,
-          variant: "destructive"
-        });
-        continue;
-      }
-
-      // Validate file size (5MB)
-      if (file.size > 5 * 1024 * 1024) {
-        toast({
-          title: "File Too Large",
-          description: `${file.name} exceeds 5MB`,
-          variant: "destructive"
-        });
-        continue;
-      }
-
-      // Upload file to server
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const token = await window.Clerk?.session?.getToken();
-        const headers: HeadersInit = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
-
-        const response = await fetch('/api/brand-documents/upload', {
-          method: 'POST',
-          headers,
-          body: formData,
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || 'Upload failed');
-        }
-
-        const result = await response.json();
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
         
-        // Add to uploaded files list
-        setData(prev => ({
-          ...prev,
-          uploadedFiles: [...prev.uploadedFiles, {
-            name: result.filename,
-            url: result.url
-          }]
-        }));
-        uploadCount++; // Increment successful upload count
+        // Check total count with running counter
+        if (currentCount + uploadCount >= 5) {
+          toast({
+            title: "Too Many Files",
+            description: "Maximum 5 files allowed",
+            variant: "destructive"
+          });
+          break;
+        }
+        
+        // Validate file type
+        if (!file.name.endsWith('.md')) {
+          toast({
+            title: "Invalid File",
+            description: `${file.name} is not a .md file`,
+            variant: "destructive"
+          });
+          continue;
+        }
 
-        toast({
-          title: "File Uploaded",
-          description: `${file.name} uploaded successfully`,
-        });
-      } catch (error) {
-        console.error('File upload error:', error);
-        toast({
-          title: "Upload Failed",
-          description: error instanceof Error ? error.message : 'Failed to upload file',
-          variant: "destructive"
-        });
+        // Validate file size (5MB)
+        if (file.size > 5 * 1024 * 1024) {
+          toast({
+            title: "File Too Large",
+            description: `${file.name} exceeds 5MB`,
+            variant: "destructive"
+          });
+          continue;
+        }
+
+        // Upload file to server
+        try {
+          const formData = new FormData();
+          formData.append('file', file);
+
+          const token = await window.Clerk?.session?.getToken();
+          const headers: HeadersInit = {};
+          if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+          }
+
+          const response = await fetch('/api/brand-documents/upload', {
+            method: 'POST',
+            headers,
+            body: formData,
+          });
+
+          if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.error || 'Upload failed');
+          }
+
+          const result = await response.json();
+          
+          // Add to uploaded files list
+          setData(prev => ({
+            ...prev,
+            uploadedFiles: [...prev.uploadedFiles, {
+              name: result.filename,
+              url: result.url
+            }]
+          }));
+          uploadCount++; // Increment successful upload count
+
+          toast({
+            title: "File Uploaded",
+            description: `${file.name} uploaded successfully`,
+          });
+        } catch (error) {
+          console.error('File upload error:', error);
+          toast({
+            title: "Upload Failed",
+            description: error instanceof Error ? error.message : 'Failed to upload file',
+            variant: "destructive"
+          });
+        }
       }
+    } finally {
+      setIsUploadingFiles(false);
+      // Reset file input
+      e.target.value = '';
     }
-
-    // Reset file input
-    e.target.value = '';
   };
 
   const removeFile = async (fileName: string) => {
@@ -772,7 +777,7 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
                       accept=".md"
                       multiple
                       onChange={handleFileUpload}
-                      disabled={data.uploadedFiles.length >= 5}
+                      disabled={data.uploadedFiles.length >= 5 || isUploadingFiles}
                       className="hidden"
                       id="file-upload"
                       data-testid="input-file-upload"
@@ -780,11 +785,20 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
                     <Button
                       variant="outline"
                       onClick={() => document.getElementById("file-upload")?.click()}
-                      disabled={data.uploadedFiles.length >= 5}
+                      disabled={data.uploadedFiles.length >= 5 || isUploadingFiles}
                       data-testid="button-upload-files"
                     >
-                      <Upload className="mr-2 h-4 w-4" />
-                      Upload Files
+                      {isUploadingFiles ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Uploading...
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="mr-2 h-4 w-4" />
+                          Upload Files
+                        </>
+                      )}
                     </Button>
                     <span className="text-sm text-muted-foreground">
                       {data.uploadedFiles.length}/5 files
