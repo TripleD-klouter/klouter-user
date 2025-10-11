@@ -148,7 +148,6 @@ WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
 ALTER TABLE social_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE brand_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tenant_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE social_connectors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE social_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_social_profiles ENABLE ROW LEVEL SECURITY;
@@ -190,41 +189,53 @@ FOR ALL
 USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
 WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
 
--- Policies for tenant_settings
-CREATE POLICY "Users can view their tenant's settings"
-ON tenant_settings
-FOR SELECT
-USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
-
-CREATE POLICY "Users can manage their tenant's settings"
-ON tenant_settings
-FOR ALL
-USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
-WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
-
 -- Policies for social_connectors
-CREATE POLICY "Users can view their tenant's connectors"
+-- Note: social_connectors doesn't have tenant_id, it has user_id
+-- Users can view connectors from users in their tenant
+CREATE POLICY "Users can view connectors from their tenant members"
 ON social_connectors
 FOR SELECT
-USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+USING (
+  user_id IN (
+    SELECT user_id FROM tenant_users 
+    WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar
+  )
+);
 
-CREATE POLICY "Users can manage their tenant's connectors"
+CREATE POLICY "Users can manage their own connectors"
 ON social_connectors
 FOR ALL
-USING (tenant_id = current_setting('app.current_tenant_id', true)::varchar)
-WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::varchar);
+USING (user_id = current_setting('app.current_user_id', true)::varchar)
+WITH CHECK (user_id = current_setting('app.current_user_id', true)::varchar);
 
 -- Policies for social_profiles
-CREATE POLICY "Users can view their tenant's social profiles"
+-- Note: social_profiles doesn't have tenant_id, it has connector_id linking to social_connectors
+CREATE POLICY "Users can view profiles from their tenant's connectors"
 ON social_profiles
 FOR SELECT
-USING (connector_id IN (SELECT id FROM social_connectors WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar));
+USING (
+  connector_id IN (
+    SELECT sc.id FROM social_connectors sc
+    INNER JOIN tenant_users tu ON tu.user_id = sc.user_id
+    WHERE tu.tenant_id = current_setting('app.current_tenant_id', true)::varchar
+  )
+);
 
-CREATE POLICY "Users can manage their tenant's social profiles"
+CREATE POLICY "Users can manage their own profiles"
 ON social_profiles
 FOR ALL
-USING (connector_id IN (SELECT id FROM social_connectors WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar))
-WITH CHECK (connector_id IN (SELECT id FROM social_connectors WHERE tenant_id = current_setting('app.current_tenant_id', true)::varchar));
+USING (
+  connector_id IN (
+    SELECT id FROM social_connectors 
+    WHERE user_id = current_setting('app.current_user_id', true)::varchar
+  )
+)
+WITH CHECK (
+  connector_id IN (
+    SELECT id FROM social_connectors 
+    WHERE user_id = current_setting('app.current_user_id', true)::varchar
+  )
+);
 
 -- Policies for tenant_social_profiles
 CREATE POLICY "Users can view their tenant's shared profiles"
