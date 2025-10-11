@@ -17,7 +17,7 @@ import {
   AlertDialogHeader, 
   AlertDialogTitle 
 } from "@/components/ui/alert-dialog";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download } from "lucide-react";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download, Upload, FileText } from "lucide-react";
 import { useUser } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -73,7 +73,6 @@ export default function Settings() {
   const [newIndustry, setNewIndustry] = useState('');
   const [newTopic, setNewTopic] = useState('');
   const [newKeyword, setNewKeyword] = useState('');
-  const [newDocumentUrl, setNewDocumentUrl] = useState('');
   
   // Delete account dialog states
   const [showDeleteWarning, setShowDeleteWarning] = useState(false);
@@ -196,10 +195,113 @@ export default function Settings() {
     }
   };
 
-  const handleAddDocumentUrl = () => {
-    if (newDocumentUrl.trim()) {
-      setBrandDocumentUrls(prev => [...prev, newDocumentUrl.trim()]);
-      setNewDocumentUrl('');
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+
+    let uploadCount = 0;
+    const currentCount = brandDocumentUrls.length;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      
+      // Check total count with running counter
+      if (currentCount + uploadCount >= 5) {
+        toast({
+          title: "Too Many Files",
+          description: "Maximum 5 files allowed",
+          variant: "destructive"
+        });
+        break;
+      }
+      
+      // Validate file type
+      if (!file.name.endsWith('.md')) {
+        toast({
+          title: "Invalid File",
+          description: `${file.name} is not a .md file`,
+          variant: "destructive"
+        });
+        continue;
+      }
+
+      // Validate file size (5MB)
+      if (file.size > 5 * 1024 * 1024) {
+        toast({
+          title: "File Too Large",
+          description: `${file.name} exceeds 5MB`,
+          variant: "destructive"
+        });
+        continue;
+      }
+
+      // Upload file
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const response = await fetch('/api/brand-documents/upload', {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(errorData.error || 'Upload failed');
+        }
+
+        const result = await response.json();
+        
+        // Add to brand document URLs
+        setBrandDocumentUrls(prev => [...prev, result.url]);
+        uploadCount++; // Increment successful upload count
+
+        toast({
+          title: "File Uploaded",
+          description: `${file.name} uploaded successfully`,
+        });
+      } catch (error) {
+        console.error('File upload error:', error);
+        toast({
+          title: "Upload Failed",
+          description: error instanceof Error ? error.message : 'Failed to upload file',
+          variant: "destructive"
+        });
+      }
+    }
+
+    // Reset file input
+    e.target.value = '';
+  };
+
+  const handleFileDelete = async (url: string) => {
+    try {
+      // Extract filename from URL
+      const filename = url.split('/').pop();
+      if (!filename) throw new Error('Invalid filename');
+
+      const response = await fetch(`/api/brand-documents/${encodeURIComponent(filename)}`, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Delete failed');
+      }
+
+      setBrandDocumentUrls(prev => prev.filter(u => u !== url));
+
+      toast({
+        title: "File Deleted",
+        description: "Brand document removed successfully",
+      });
+    } catch (error) {
+      console.error('File delete error:', error);
+      toast({
+        title: "Delete Failed",
+        description: error instanceof Error ? error.message : 'Failed to delete file',
+        variant: "destructive"
+      });
     }
   };
 
@@ -613,41 +715,65 @@ export default function Settings() {
 
             <Separator />
 
-            {/* Brand Document URLs */}
+            {/* Brand Documents */}
             <div>
-              <Label>Brand Document URLs</Label>
-              <div className="mt-2 space-y-2">
-                <div className="flex flex-wrap gap-2">
-                  {brandDocumentUrls.map((url, index) => (
-                    <Badge key={index} variant="secondary" data-testid={`badge-document-${index}`}>
-                      {url.length > 30 ? url.substring(0, 30) + '...' : url}
-                      <X
-                        className="ml-1 h-3 w-3 cursor-pointer"
-                        onClick={() => setBrandDocumentUrls(prev => prev.filter((_, i) => i !== index))}
-                      />
-                    </Badge>
-                  ))}
-                </div>
-                <div className="flex gap-2">
+              <Label>Brand Documents</Label>
+              <p className="text-sm text-muted-foreground mb-3">
+                Upload .md files to provide additional brand context (max 5 files, 5MB each)
+              </p>
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
                   <Input
-                    type="url"
-                    placeholder="Add document URL..."
-                    value={newDocumentUrl}
-                    onChange={(e) => setNewDocumentUrl(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddDocumentUrl())}
-                    disabled={brandProfileLoading || updateBrandProfileMutation.isPending}
-                    data-testid="input-new-document-url"
+                    type="file"
+                    accept=".md"
+                    multiple
+                    onChange={handleFileUpload}
+                    disabled={brandDocumentUrls.length >= 5}
+                    className="hidden"
+                    id="file-upload-settings"
+                    data-testid="input-file-upload-settings"
                   />
-                  <Button 
-                    size="icon" 
-                    variant="outline" 
-                    onClick={handleAddDocumentUrl}
-                    disabled={!newDocumentUrl.trim()}
-                    data-testid="button-add-document-url"
+                  <Button
+                    variant="outline"
+                    onClick={() => document.getElementById("file-upload-settings")?.click()}
+                    disabled={brandDocumentUrls.length >= 5}
+                    data-testid="button-upload-files-settings"
                   >
-                    <Plus className="h-4 w-4" />
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Files
                   </Button>
+                  <span className="text-sm text-muted-foreground">
+                    {brandDocumentUrls.length}/5 files
+                  </span>
                 </div>
+
+                {brandDocumentUrls.length > 0 && (
+                  <div className="space-y-2">
+                    {brandDocumentUrls.map((url, index) => {
+                      const filename = url.split('/').pop() || url;
+                      return (
+                        <div
+                          key={index}
+                          className="flex items-center justify-between p-3 border rounded-md"
+                          data-testid={`file-item-settings-${index}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-muted-foreground" />
+                            <span className="text-sm">{filename}</span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleFileDelete(url)}
+                            data-testid={`button-remove-file-settings-${index}`}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 

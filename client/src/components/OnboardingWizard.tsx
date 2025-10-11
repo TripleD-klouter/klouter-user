@@ -323,9 +323,21 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
     const files = e.target.files;
     if (!files) return;
 
-    const validFiles: File[] = [];
+    let uploadCount = 0;
+    const currentCount = data.uploadedFiles.length;
+
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      
+      // Check total count with running counter
+      if (currentCount + uploadCount >= 5) {
+        toast({
+          title: "Too Many Files",
+          description: "Maximum 5 files allowed",
+          variant: "destructive"
+        });
+        break;
+      }
       
       // Validate file type
       if (!file.name.endsWith('.md')) {
@@ -347,21 +359,7 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
         continue;
       }
 
-      validFiles.push(file);
-    }
-
-    // Check total count
-    if (data.uploadedFiles.length + validFiles.length > 5) {
-      toast({
-        title: "Too Many Files",
-        description: "Maximum 5 files allowed",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    // Upload files to server
-    for (const file of validFiles) {
+      // Upload file to server
       try {
         const formData = new FormData();
         formData.append('file', file);
@@ -386,6 +384,7 @@ export function OnboardingWizard({ onComplete, clerkOrgName, tenantId }: Onboard
             url: result.url
           }]
         }));
+        uploadCount++; // Increment successful upload count
 
         toast({
           title: "File Uploaded",
