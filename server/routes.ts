@@ -257,34 +257,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const newTenant = newTenants[0];
       
       try {
-        // Create Clerk organization for the new tenant
-        const organization = await clerkClient.organizations.createOrganization({
-          name: tenantData.name || `Organization ${newTenant.id}`,
-          slug: `tenant-${newTenant.id}`,
-          publicMetadata: { 
-            tenantId: newTenant.id,
-            isKlouterTenant: true
-          }
+        // Check if user already has a Clerk organization (Clerk auto-creates personal workspaces)
+        const userOrganizations = await clerkClient.users.getOrganizationMembershipList({
+          userId: req.user!.id
         });
+
+        let clerkOrgId: string;
+        
+        if (userOrganizations.data && userOrganizations.data.length > 0) {
+          // Use existing Clerk organization instead of creating a duplicate
+          const existingOrg = userOrganizations.data[0].organization;
+          clerkOrgId = existingOrg.id;
+          
+          // Update the organization's metadata to link to our tenant
+          await clerkClient.organizations.updateOrganization(existingOrg.id, {
+            publicMetadata: { 
+              tenantId: newTenant.id,
+              isKlouterTenant: true
+            }
+          });
+          
+          console.log(`Using existing Clerk organization ${clerkOrgId} for tenant ${newTenant.id}`);
+        } else {
+          // Create new Clerk organization only if user doesn't have one
+          const organization = await clerkClient.organizations.createOrganization({
+            name: tenantData.name || `Organization ${newTenant.id}`,
+            slug: `tenant-${newTenant.id}`,
+            publicMetadata: { 
+              tenantId: newTenant.id,
+              isKlouterTenant: true
+            }
+          });
+          
+          clerkOrgId = organization.id;
+
+          // Add the creator as organization admin in Clerk
+          await clerkClient.organizations.createOrganizationMembership({
+            organizationId: organization.id,
+            userId: req.user!.id,
+            role: 'org:admin'
+          });
+
+          console.log(`Created new Clerk organization ${clerkOrgId} for tenant ${newTenant.id}`);
+        }
 
         // Update tenant with Clerk organization ID
         await db
           .update(tenants)
-          .set({ clerkOrgId: organization.id })
+          .set({ clerkOrgId })
           .where(eq(tenants.id, newTenant.id));
-
-        // Add the creator as organization admin in Clerk
-        await clerkClient.organizations.createOrganizationMembership({
-          organizationId: organization.id,
-          userId: req.user!.id,
-          role: 'org:admin'
-        });
-
-        console.log(`Created Clerk organization ${organization.id} for tenant ${newTenant.id}`);
         
       } catch (clerkError) {
-        console.error("Error creating Clerk organization:", clerkError);
-        // Continue even if Clerk org creation fails - can be fixed later
+        console.error("Error managing Clerk organization:", clerkError);
+        // Continue even if Clerk org management fails - can be fixed later
       }
       
       // Make current user the owner of this tenant (use tenant_admin role)
