@@ -8,9 +8,11 @@ export class LinkedInProvider extends OAuthProvider {
       clientId: process.env.LINKEDIN_CLIENT_ID!,
       clientSecret: process.env.LINKEDIN_CLIENT_SECRET!,
       redirectUri: process.env.LINKEDIN_REDIRECT_URI || (
-        (process.env.REPLIT_DEV_DOMAIN || process.env.REPL_SLUG)
-          ? `https://${process.env.REPLIT_DEV_DOMAIN}/api/auth/linkedin/callback`
-          : 'http://localhost:5000/api/auth/linkedin/callback'
+        process.env.REPL_SLUG 
+          ? `https://${process.env.REPL_SLUG}.replit.app/api/auth/linkedin/callback`
+          : (process.env.REPLIT_DEV_DOMAIN 
+              ? `https://${process.env.REPLIT_DEV_DOMAIN}/api/auth/linkedin/callback`
+              : 'http://localhost:5000/api/auth/linkedin/callback')
       ),
       scopes: ['openid', 'profile', 'w_member_social', 'email'],
       authUrl: 'https://www.linkedin.com/oauth/v2/authorization',
