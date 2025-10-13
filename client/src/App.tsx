@@ -26,7 +26,6 @@ import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn, UserButton } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
-import logoImage from "@assets/klouter.ai_Image_1760357177062.jpeg";
 
 function Router() {
   return (
@@ -188,12 +187,7 @@ function App() {
             <div className="flex items-center justify-center min-h-screen bg-background">
               <div className="w-full max-w-md p-8">
                 <div className="text-center mb-8">
-                  <img 
-                    src={logoImage} 
-                    alt="klouter.ai" 
-                    className="h-16 w-auto mx-auto mb-4"
-                  />
-                  <h1 className="text-3xl font-bold mb-2">Welcome to klouter.ai</h1>
+                  <h1 className="text-4xl font-bold mb-2">klouter.ai</h1>
                   <p className="text-muted-foreground">
                     Sign in to manage your social media accounts
                   </p>
