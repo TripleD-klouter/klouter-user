@@ -1,7 +1,7 @@
-# SocialConnect - Multi-Platform Social Media Management
+# klouter.ai - Multi-Platform Social Media Management
 
 ## Overview
-SocialConnect is a comprehensive social media management platform designed to help businesses manage social media accounts across LinkedIn, X (Twitter), Instagram, and Facebook from a single interface. It provides advanced scheduling, analytics, team collaboration, and billing management. The platform features a modular architecture to facilitate efficient social media presence management, content optimization, and performance tracking, aiming to enhance user engagement and provide actionable insights for businesses.
+klouter.ai is a comprehensive social media management platform designed to help businesses manage social media accounts across LinkedIn, X (Twitter), Instagram, and Facebook from a single interface. It provides advanced scheduling, analytics, team collaboration, and billing management. The platform features a modular architecture to facilitate efficient social media presence management, content optimization, and performance tracking, aiming to enhance user engagement and provide actionable insights for businesses.
 
 ## User Preferences
 Preferred communication style: Simple, everyday language.

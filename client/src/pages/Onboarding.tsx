@@ -69,7 +69,7 @@ export default function Onboarding() {
     
     // Show toast
     toast({
-      title: "Welcome to SocialConnect!",
+      title: "Welcome to klouter.ai!",
       description: "Your workspace has been set up successfully.",
     });
     

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document explains how to apply Row Level Security (RLS) policies to the Supabase database for the SocialConnect platform. RLS provides defense-in-depth security by enforcing tenant isolation at the database level.
+This document explains how to apply Row Level Security (RLS) policies to the Supabase database for the klouter.ai platform. RLS provides defense-in-depth security by enforcing tenant isolation at the database level.
 
 ## Security Model
 

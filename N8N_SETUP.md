@@ -1,10 +1,10 @@
 # n8n AI Content Generation Setup Guide
 
-This document describes how to configure n8n workflows for AI-powered social media post generation with SocialConnect using **direct Supabase database writes**.
+This document describes how to configure n8n workflows for AI-powered social media post generation with klouter.ai using **direct Supabase database writes**.
 
 ## Overview
 
-SocialConnect integrates with n8n using a **direct Supabase write architecture**. The application sends generation requests to n8n, and n8n writes results directly to the Supabase database using real-time subscriptions for instant user feedback.
+klouter.ai integrates with n8n using a **direct Supabase write architecture**. The application sends generation requests to n8n, and n8n writes results directly to the Supabase database using real-time subscriptions for instant user feedback.
 
 **Supported Features:**
 - **Single Post Generation**: Generate one post based on topics, tone, and context
@@ -19,9 +19,9 @@ SocialConnect integrates with n8n using a **direct Supabase write architecture**
 ### Direct Supabase Write Pattern
 
 ```
-1. User Request → SocialConnect creates contentRequest (status: "pending")
-2. SocialConnect → n8n Webhook (fire-and-forget with requestId, tenantId, userId, criteria)
-3. SocialConnect → User (returns immediately with requestId)
+1. User Request → klouter.ai creates contentRequest (status: "pending")
+2. klouter.ai → n8n Webhook (fire-and-forget with requestId, tenantId, userId, criteria)
+3. klouter.ai → User (returns immediately with requestId)
 4. User's frontend subscribes to Supabase real-time updates for that requestId
 5. n8n processes in background → Generates content with AI
 6. n8n → Supabase UPDATE content_requests (direct database write using service_role key)
@@ -30,7 +30,7 @@ SocialConnect integrates with n8n using a **direct Supabase write architecture**
 ```
 
 **Key Points:**
-- ✅ SocialConnect does NOT wait for n8n response
+- ✅ klouter.ai does NOT wait for n8n response
 - ✅ n8n writes directly to Supabase database (NO HTTP callback)
 - ✅ Use Supabase node in n8n (NOT HTTP Request)
 - ✅ Frontend receives instant real-time updates (NO polling)
@@ -97,7 +97,7 @@ psql $DATABASE_URL -f server/rls-policies.sql
 1. In n8n, go to **Settings** → **Community Nodes**
 2. Install `n8n-nodes-supabase` (if not already installed)
 3. Create a new credential:
-   - **Name**: SocialConnect Supabase
+   - **Name**: klouter.ai Supabase
    - **Host**: Your `SUPABASE_URL`
    - **Service Role Secret**: Your `SUPABASE_SERVICE_ROLE_KEY`
 
@@ -362,7 +362,7 @@ This is the correct behavior because:
 2. Click "Listen for test event"
 3. Copy the webhook URL
 4. Add it to Replit Secrets as `N8N_WEBHOOK_GENERATE_SINGLE_POST`
-5. In SocialConnect, click "Generate with AI"
+5. In klouter.ai, click "Generate with AI"
 6. Check n8n execution logs to see if request was received
 
 ### Step 2: Test Database Write
@@ -375,7 +375,7 @@ This is the correct behavior because:
 
 ### Step 3: Test End-to-End
 
-1. Generate a single post in SocialConnect
+1. Generate a single post in klouter.ai
 2. Watch n8n execution logs
 3. Verify Supabase row is updated with status: "completed"
 4. Verify user sees generated content instantly (no page refresh)
@@ -557,7 +557,7 @@ When manual approval is enabled:
 - **n8n Documentation**: https://docs.n8n.io/
 - **Supabase Documentation**: https://supabase.com/docs
 - **OpenAI API Docs**: https://platform.openai.com/docs
-- **SocialConnect Issues**: Check Replit console logs for errors
+- **klouter.ai Issues**: Check Replit console logs for errors
 - **Debug Mode**: Check n8n execution logs for detailed request/response data
 
 ---

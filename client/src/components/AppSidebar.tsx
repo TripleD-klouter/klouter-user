@@ -7,6 +7,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarHeader,
 } from "@/components/ui/sidebar";
 import { 
   Home, 
@@ -101,10 +102,19 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
 
   return (
     <Sidebar data-testid="sidebar-app">
+      <SidebarHeader className="p-4">
+        <div className="flex items-center gap-2">
+          <img 
+            src="/attached_assets/klouter.ai_Image_1760357177062.jpeg" 
+            alt="klouter.ai" 
+            className="h-8 w-auto"
+          />
+        </div>
+      </SidebarHeader>
       <SidebarContent>
         {/* Main Navigation */}
         <SidebarGroup>
-          <SidebarGroupLabel>SocialConnect</SidebarGroupLabel>
+          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {mainNavItems.map((item) => (
