@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@clerk/clerk-react";
 import { useLocation } from "wouter";
+import logoImage from "@assets/klouter.ai_Image_1760357177062.jpeg";
 
 interface AppSidebarProps {
   currentPath?: string;
@@ -105,7 +106,7 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
       <SidebarHeader className="p-4">
         <div className="flex items-center gap-2">
           <img 
-            src="/attached_assets/klouter.ai_Image_1760357177062.jpeg" 
+            src={logoImage} 
             alt="klouter.ai" 
             className="h-8 w-auto"
           />
