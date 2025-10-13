@@ -577,30 +577,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .where(eq(brandProfiles.tenantId, tenantId))
           .limit(1);
 
-        // Only create brand profile if it doesn't exist
-        // This prevents overwriting any edits made in Settings
-        if (!existingProfile.length) {
-          const brandProfileData = {
-            tenantId,
-            websiteUrl: onboardingData.websiteUrl || null,
-            brandVoiceSummary: onboardingData.brandVoiceSummary || null,
-            toneTraits: onboardingData.toneTraits || [],
-            targetAudience: onboardingData.targetAudience || null,
-            industries: onboardingData.industries || [],
-            topics: onboardingData.topics || [],
-            brandKeywords: onboardingData.brandKeywords || [],
-            communicationGoals: onboardingData.communicationGoals || [],
-            additionalContext: onboardingData.additionalContext || null,
-            brandDocumentUrls: onboardingData.uploadedFiles?.map((f: any) => f.url) || [],
-          };
+        const brandProfileData = {
+          websiteUrl: onboardingData.websiteUrl || null,
+          brandVoiceSummary: onboardingData.brandVoiceSummary || null,
+          toneTraits: onboardingData.toneTraits || [],
+          targetAudience: onboardingData.targetAudience || null,
+          industries: onboardingData.industries || [],
+          topics: onboardingData.topics || [],
+          brandKeywords: onboardingData.brandKeywords || [],
+          communicationGoals: onboardingData.communicationGoals || [],
+          additionalContext: onboardingData.additionalContext || null,
+          brandDocumentUrls: onboardingData.uploadedFiles?.map((f: any) => f.url) || [],
+        };
 
+        if (!existingProfile.length) {
+          // Create new brand profile
           await db
             .insert(brandProfiles)
-            .values(brandProfileData);
+            .values({
+              tenantId,
+              ...brandProfileData
+            });
           
           console.log(`Created brand profile for tenant ${tenantId} from onboarding data`);
         } else {
-          console.log(`Brand profile already exists for tenant ${tenantId}, skipping creation to preserve user edits`);
+          // Check if profile is essentially empty (only has document URLs from file upload)
+          const profile = existingProfile[0];
+          const hasContent = profile.websiteUrl || profile.brandVoiceSummary || 
+                           (profile.toneTraits && profile.toneTraits.length > 0) ||
+                           profile.targetAudience ||
+                           (profile.industries && profile.industries.length > 0) ||
+                           (profile.topics && profile.topics.length > 0) ||
+                           (profile.brandKeywords && profile.brandKeywords.length > 0) ||
+                           (profile.communicationGoals && profile.communicationGoals.length > 0) ||
+                           profile.additionalContext;
+
+          if (!hasContent) {
+            // Profile exists but is empty (probably just from file upload), update it
+            await db
+              .update(brandProfiles)
+              .set({
+                ...brandProfileData,
+                updatedAt: new Date()
+              })
+              .where(eq(brandProfiles.tenantId, tenantId));
+            
+            console.log(`Updated empty brand profile for tenant ${tenantId} with onboarding data`);
+          } else {
+            console.log(`Brand profile already has content for tenant ${tenantId}, skipping update to preserve user edits`);
+          }
         }
       }
       
