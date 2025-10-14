@@ -3950,7 +3950,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.updateContentRequest(requestId, {
         status: "processing",
         startedAt: new Date(),
-        progressDetail: "Sending request to AI generation service...",
+        progressDetail: "Sending request to klouter.ai generation service...",
       });
 
       const response = await fetch(webhookUrl, {
@@ -3959,7 +3959,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(30000), // 30 second timeout
+        signal: AbortSignal.timeout(120000), // 120 second timeout
       });
 
       if (!response.ok) {
@@ -3976,7 +3976,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.updateContentRequest(requestId, {
         status: "failed",
         completedAt: new Date(),
-        errorMessage: error.message || "Failed to call AI generation service",
+        errorMessage: error.message || "Failed to call klouter.ai generation service",
         errorDetails: {
           error: error.message,
           timestamp: new Date().toISOString(),
@@ -4064,11 +4064,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         status: "pending",
         message: n8nWebhookUrl 
           ? "AI generation request submitted. Poll /api/content/requests/:id for status."
-          : "Request created. Configure N8N_WEBHOOK_GENERATE_SINGLE_POST to enable AI generation.",
+          : "Request created. Configure N8N_WEBHOOK_GENERATE_SINGLE_POST to enable klouter.ai generation.",
       });
     } catch (error) {
-      console.error("Error generating AI post:", error);
-      res.status(500).json({ error: "Failed to generate AI post" });
+      console.error("Error generating klouter.ai post:", error);
+      res.status(500).json({ error: "Failed to generate klouter.ai post" });
     }
   });
 
@@ -4152,7 +4152,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       console.error("Error generating AI posts:", error);
-      res.status(500).json({ error: "Failed to generate AI posts" });
+      res.status(500).json({ error: "Failed to generate klouter.ai posts" });
     }
   });
 
