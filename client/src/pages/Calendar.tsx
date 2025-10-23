@@ -1,11 +1,15 @@
+import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar as CalendarIcon, Clock, Plus, Loader2, Lightbulb, TrendingUp, Target } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ScheduleBatchDialog } from "@/components/ScheduleBatchDialog";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface CalendarStats {
   scheduledPosts: number;
@@ -68,6 +72,9 @@ interface CalendarInsights {
 }
 
 export default function Calendar() {
+  const [isScheduleBatchDialogOpen, setIsScheduleBatchDialogOpen] = useState(false);
+  const { toast } = useToast();
+
   // Fetch calendar statistics
   const { data: stats, isLoading: statsLoading } = useQuery<CalendarStats>({
     queryKey: ["/api/calendar/stats"],
@@ -87,6 +94,36 @@ export default function Calendar() {
   const upcoming = upcomingData?.upcoming || [];
   const hasSuggestions = insights && insights.suggestions.length > 0;
 
+  // Batch scheduling mutation
+  const scheduleBatchMutation = useMutation({
+    mutationFn: async ({ dates, postsPerDate }: { dates: Date[]; postsPerDate: number }) => {
+      return await apiRequest('POST', '/api/posts/schedule-batch', {
+        dates: dates.map(d => d.toISOString()),
+        postsPerDate,
+      });
+    },
+    onSuccess: (data: any) => {
+      toast({
+        title: "Batch Scheduled Successfully",
+        description: `Created ${data.totalRequests} scheduled posts. You'll receive notifications as they're generated.`,
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/calendar/stats'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/calendar/upcoming'] });
+      setIsScheduleBatchDialogOpen(false);
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Batch Scheduling Failed",
+        description: error.message || "Failed to schedule batch posts. Please try again.",
+      });
+    },
+  });
+
+  const handleScheduleBatch = (dates: Date[], postsPerDate: number) => {
+    scheduleBatchMutation.mutate({ dates, postsPerDate });
+  };
+
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">
@@ -97,12 +134,22 @@ export default function Calendar() {
           </p>
         </div>
         <div className="flex items-center space-x-2">
-          <Button data-testid="button-schedule-post">
+          <Button 
+            onClick={() => setIsScheduleBatchDialogOpen(true)}
+            data-testid="button-schedule-post"
+          >
             <Plus className="mr-2 h-4 w-4" />
             Schedule Post
           </Button>
         </div>
       </div>
+
+      <ScheduleBatchDialog
+        open={isScheduleBatchDialogOpen}
+        onOpenChange={setIsScheduleBatchDialogOpen}
+        onSchedule={handleScheduleBatch}
+        isScheduling={scheduleBatchMutation.isPending}
+      />
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>

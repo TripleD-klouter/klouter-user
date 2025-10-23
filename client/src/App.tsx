@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { NotificationBell } from "@/components/NotificationBell";
 import Dashboard from "@/pages/Dashboard";
 import Compose from "@/pages/Compose";
 import Calendar from "@/pages/Calendar";
@@ -107,6 +108,7 @@ function AuthenticatedApp() {
             {!shouldShowSidebar && <div />}
             <div className="flex items-center gap-2">
               <ThemeToggle />
+              {shouldShowSidebar && <NotificationBell />}
               <UserButton 
                 afterSignOutUrl="/"
                 appearance={{

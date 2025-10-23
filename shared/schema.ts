@@ -391,6 +391,20 @@ export const postApprovals = pgTable("post_approvals", {
   updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
 });
 
+// Notifications table - In-app notifications for users
+export const notifications = pgTable("notifications", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  type: text("type").notNull(), // batch_scheduled, batch_ready_for_approval, batch_completed, batch_error
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  metadata: jsonb("metadata"), // Additional data (requestIds, batchId, errorDetails, etc.)
+  isRead: boolean("is_read").notNull().default(false),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+
 // Post Performance Metrics table - Aggregated industry/platform benchmarks for AI learning
 export const postPerformanceMetrics = pgTable("post_performance_metrics", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -655,6 +669,13 @@ export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
   approvalStatus: approvalStatusEnum.optional(),
 });
 
+export const insertNotificationSchema = createInsertSchema(notifications).pick({
+  type: true,
+  title: true,
+  message: true,
+  metadata: true,
+});
+
 export const insertPostPerformanceMetricsSchema = createInsertSchema(postPerformanceMetrics).pick({
   industry: true,
   platform: true,
@@ -732,6 +753,7 @@ export const updateFeatureSchema = insertFeatureSchema.partial();
 export const updateRoleFeatureSchema = insertRoleFeatureSchema.partial();
 export const updateContentRequestSchema = insertContentRequestSchema.partial();
 export const updatePostApprovalSchema = insertPostApprovalSchema.partial();
+export const updateNotificationSchema = insertNotificationSchema.partial();
 export const updatePostPerformanceMetricsSchema = insertPostPerformanceMetricsSchema.partial();
 export const updateAuditEventSchema = insertAuditEventSchema.partial();
 export const updateUserConsentSchema = insertUserConsentSchema.partial();
@@ -803,6 +825,10 @@ export type UpdateContentRequest = z.infer<typeof updateContentRequestSchema>;
 export type InsertPostApproval = z.infer<typeof insertPostApprovalSchema>;
 export type PostApproval = typeof postApprovals.$inferSelect;
 export type UpdatePostApproval = z.infer<typeof updatePostApprovalSchema>;
+
+export type InsertNotification = z.infer<typeof insertNotificationSchema>;
+export type Notification = typeof notifications.$inferSelect;
+export type UpdateNotification = z.infer<typeof updateNotificationSchema>;
 
 export type InsertPostPerformanceMetrics = z.infer<typeof insertPostPerformanceMetricsSchema>;
 export type PostPerformanceMetrics = typeof postPerformanceMetrics.$inferSelect;

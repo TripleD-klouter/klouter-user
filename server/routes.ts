@@ -2895,6 +2895,76 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Notification Management Endpoints
+  
+  // GET /api/notifications - List all notifications for user
+  app.get("/api/notifications", authenticateClerk, async (req, res) => {
+    try {
+      const { unreadOnly } = req.query;
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      const userId = req.user!.id;
+      
+      // Fetch notifications with tenant and user isolation
+      const notifs = await storage.getNotifications(tenantId, userId, unreadOnly === 'true');
+      
+      res.json({ notifications: notifs });
+    } catch (error) {
+      console.error("Error fetching notifications:", error);
+      res.status(500).json({ error: "Failed to fetch notifications" });
+    }
+  });
+
+  // PATCH /api/notifications/:id/read - Mark notification as read
+  app.patch("/api/notifications/:id/read", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Mark notification as read
+      const notification = await storage.markNotificationAsRead(id);
+      
+      if (!notification) {
+        return res.status(404).json({ error: "Notification not found" });
+      }
+      
+      res.json({ 
+        success: true,
+        notification,
+        message: "Notification marked as read"
+      });
+    } catch (error) {
+      console.error("Error marking notification as read:", error);
+      res.status(500).json({ error: "Failed to mark notification as read" });
+    }
+  });
+
+  // DELETE /api/notifications/:id - Delete notification
+  app.delete("/api/notifications/:id", authenticateClerk, async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Delete notification
+      const success = await storage.deleteNotification(id);
+      
+      if (!success) {
+        return res.status(404).json({ error: "Notification not found" });
+      }
+      
+      res.json({ 
+        success: true,
+        message: "Notification deleted successfully"
+      });
+    } catch (error) {
+      console.error("Error deleting notification:", error);
+      res.status(500).json({ error: "Failed to delete notification" });
+    }
+  });
+
   // Billing and subscription management
   app.post("/api/billing/create-checkout-session", authenticateClerk, async (req, res) => {
     try {
@@ -3943,6 +4013,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // AI CONTENT GENERATION API ENDPOINTS (n8n Integration)
   // ============================================================================
 
+  // Helper function to create notification
+  async function createNotification(
+    tenantId: string,
+    userId: string,
+    type: string,
+    title: string,
+    message: string,
+    metadata?: any
+  ): Promise<void> {
+    try {
+      await storage.createNotification({
+        tenantId,
+        userId,
+        type,
+        title,
+        message,
+        metadata,
+        isRead: false,
+      });
+    } catch (error) {
+      console.error('Error creating notification:', error);
+    }
+  }
+
   // Helper function to call n8n webhook (fire-and-forget async)
   async function callN8nWebhookAsync(webhookUrl: string, payload: any, requestId: string): Promise<void> {
     try {
@@ -3982,6 +4076,77 @@ export async function registerRoutes(app: Express): Promise<Server> {
           timestamp: new Date().toISOString(),
         },
       });
+    }
+  }
+
+  // Helper function to call n8n webhook for batch requests
+  async function callN8nBatchWebhookAsync(
+    webhookUrl: string,
+    batchId: string,
+    requests: Array<{ requestId: string; scheduledFor: Date; tenantId: string; userId: string; criteria: any }>,
+    tenantId: string,
+    userId: string
+  ): Promise<void> {
+    try {
+      console.log(`[Batch Scheduling] Calling n8n webhook for batch ${batchId} with ${requests.length} requests`);
+
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          requestType: 'batch',
+          batchId,
+          totalRequests: requests.length,
+          requests: requests.map(r => ({
+            requestId: r.requestId,
+            scheduledFor: r.scheduledFor,
+            tenantId: r.tenantId,
+            userId: r.userId,
+            criteria: r.criteria,
+          })),
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`n8n batch webhook failed: ${response.statusText} - ${errorText}`);
+      }
+
+      console.log(`[Batch Scheduling] n8n webhook called successfully for batch ${batchId}`);
+      
+      // Create success notification
+      await createNotification(
+        tenantId,
+        userId,
+        'batch_started',
+        'Batch Scheduling Started',
+        `Started generating ${requests.length} AI posts for your scheduled dates.`,
+        { batchId, totalRequests: requests.length }
+      );
+    } catch (error: any) {
+      console.error('[Batch Scheduling] Error calling n8n webhook:', error);
+      
+      // Update all requests as failed
+      for (const request of requests) {
+        await storage.updateContentRequest(request.requestId, {
+          status: "failed",
+          completedAt: new Date(),
+          errorMessage: error.message || "Failed to call batch generation service",
+        });
+      }
+      
+      // Create error notification
+      await createNotification(
+        tenantId,
+        userId,
+        'batch_error',
+        'Batch Scheduling Failed',
+        `Failed to start batch generation: ${error.message}`,
+        { batchId, error: error.message }
+      );
     }
   }
 
@@ -4153,6 +4318,131 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error generating AI posts:", error);
       res.status(500).json({ error: "Failed to generate klouter.ai posts" });
+    }
+  });
+
+  // Schedule batch posts with specific dates
+  app.post("/api/posts/schedule-batch", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      const { dates, postsPerDate } = req.body;
+
+      if (!Array.isArray(dates) || dates.length === 0) {
+        return res.status(400).json({ error: "Dates array is required and must not be empty" });
+      }
+
+      if (!postsPerDate || postsPerDate < 1 || postsPerDate > 10) {
+        return res.status(400).json({ error: "postsPerDate must be between 1 and 10" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Get tenant details for context
+      const tenant = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (!tenant.length) {
+        return res.status(404).json({ error: "Tenant not found" });
+      }
+
+      // Generate unique batchId using crypto.randomUUID()
+      const batchId = crypto.randomUUID();
+
+      // Create content requests for each date * postsPerDate
+      const contentRequests: Array<{
+        requestId: string;
+        scheduledFor: Date;
+        tenantId: string;
+        userId: string;
+        criteria: any;
+      }> = [];
+
+      for (const dateStr of dates) {
+        const scheduledDate = new Date(dateStr);
+        
+        for (let i = 0; i < postsPerDate; i++) {
+          const contentRequest = await storage.createContentRequest({
+            tenantId,
+            userId,
+            requestType: "scheduled",
+            postsCount: 1,
+            batchId,
+            criteriaJson: {
+              scheduledFor: scheduledDate.toISOString(),
+              topics: [],
+              tone: "professional",
+              targetAudience: "",
+              additionalContext: "",
+              userContext: {
+                companyName: tenant[0].name,
+                industry: tenant[0].industry,
+                companySize: tenant[0].companySize,
+                description: tenant[0].description,
+              },
+            },
+            status: "pending",
+          });
+
+          contentRequests.push({
+            requestId: contentRequest.id,
+            scheduledFor: scheduledDate,
+            tenantId,
+            userId,
+            criteria: contentRequest.criteriaJson,
+          });
+        }
+      }
+
+      // Call n8n batch webhook asynchronously
+      const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS;
+      
+      console.log(`[Batch Scheduling] Created batch ${batchId} with ${contentRequests.length} requests`);
+      
+      if (n8nWebhookUrl) {
+        // Fire-and-forget: Call webhook async without waiting
+        callN8nBatchWebhookAsync(
+          n8nWebhookUrl,
+          batchId,
+          contentRequests,
+          tenantId,
+          userId
+        ).catch(err => {
+          console.error('[Batch Scheduling] Async webhook call failed:', err);
+        });
+      } else {
+        console.warn('[Batch Scheduling] N8N_WEBHOOK_GENERATE_BATCH_POSTS not configured');
+        
+        // Create warning notification
+        await createNotification(
+          tenantId,
+          userId,
+          'batch_warning',
+          'Batch Scheduled (Webhook Not Configured)',
+          `Created ${contentRequests.length} scheduled posts, but n8n webhook is not configured.`,
+          { batchId, totalRequests: contentRequests.length }
+        );
+      }
+
+      // Return immediately with batch info
+      res.json({
+        batchId,
+        totalRequests: contentRequests.length,
+        requestIds: contentRequests.map(r => r.requestId),
+        status: "pending",
+        message: n8nWebhookUrl
+          ? "Batch scheduling request submitted. You'll receive notifications as posts are generated."
+          : "Batch created. Configure N8N_WEBHOOK_GENERATE_BATCH_POSTS to enable AI generation.",
+      });
+    } catch (error) {
+      console.error("Error scheduling batch posts:", error);
+      res.status(500).json({ error: "Failed to schedule batch posts" });
     }
   });
 

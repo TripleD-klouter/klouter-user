@@ -1,0 +1,234 @@
+import { useState, useEffect } from "react";
+import { Bell, Check, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { formatDistanceToNow } from "date-fns";
+import { supabase } from "@/lib/supabase";
+import { useToast } from "@/hooks/use-toast";
+import { useUser } from "@clerk/clerk-react";
+
+type Notification = {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  metadata: any;
+  isRead: boolean;
+  createdAt: string;
+};
+
+export function NotificationBell() {
+  const [isOpen, setIsOpen] = useState(false);
+  const { toast } = useToast();
+  const { user } = useUser();
+
+  const { data: notificationsData } = useQuery<{ notifications: Notification[] }>({
+    queryKey: ['/api/notifications'],
+  });
+
+  const { data: tenantData } = useQuery<{ tenant: { id: string } }>({
+    queryKey: ['/api/tenants/current'],
+  });
+
+  const notifications = notificationsData?.notifications || [];
+  const unreadCount = notifications.filter(n => !n.isRead).length;
+
+  // Real-time subscription to notifications table (filtered by tenantId and userId)
+  useEffect(() => {
+    if (!tenantData?.tenant?.id || !user?.id) return;
+    
+    const tenantId = tenantData.tenant.id;
+    const userId = user.id;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    try {
+      channel = supabase
+        .channel(`notifications_${userId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `tenant_id=eq.${tenantId},user_id=eq.${userId}`,
+          },
+          (payload) => {
+            console.log('Notification change received for user:', userId, payload);
+            queryClient.invalidateQueries({ queryKey: ['/api/notifications'] });
+            
+            // Show toast for new notifications
+            if (payload.eventType === 'INSERT' && payload.new) {
+              const newNotif = payload.new as Notification;
+              toast({
+                title: newNotif.title,
+                description: newNotif.message,
+              });
+            }
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            console.log(`Successfully subscribed to notifications for user: ${userId} in tenant: ${tenantId}`);
+          } else if (status === 'CHANNEL_ERROR') {
+            console.error('Error subscribing to notifications channel');
+          }
+        });
+    } catch (error) {
+      console.error('Supabase subscription error:', error);
+    }
+
+    return () => {
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [toast, tenantData?.tenant?.id, user?.id]);
+
+  const markAsReadMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return await apiRequest('PATCH', `/api/notifications/${id}/read`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/notifications'] });
+    },
+  });
+
+  const deleteNotificationMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return await apiRequest('DELETE', `/api/notifications/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/notifications'] });
+    },
+  });
+
+  const handleMarkAsRead = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    markAsReadMutation.mutate(id);
+  };
+
+  const handleDelete = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    deleteNotificationMutation.mutate(id);
+  };
+
+  const getNotificationIcon = (type: string) => {
+    switch (type) {
+      case 'batch_scheduled':
+        return '📅';
+      case 'batch_ready_for_approval':
+        return '✅';
+      case 'batch_completed':
+        return '🎉';
+      case 'batch_error':
+        return '⚠️';
+      default:
+        return '📢';
+    }
+  };
+
+  return (
+    <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button 
+          variant="ghost" 
+          size="icon" 
+          className="relative"
+          data-testid="button-notifications"
+        >
+          <Bell className="h-5 w-5" />
+          {unreadCount > 0 && (
+            <Badge 
+              variant="destructive" 
+              className="absolute -top-1 -right-1 h-5 min-w-5 flex items-center justify-center p-0 text-xs"
+              data-testid="badge-unread-count"
+            >
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </Badge>
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-80" data-testid="dropdown-notifications">
+        <div className="flex items-center justify-between p-4 border-b">
+          <h3 className="font-semibold">Notifications</h3>
+          {unreadCount > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {unreadCount} unread
+            </span>
+          )}
+        </div>
+        
+        <ScrollArea className="h-[400px]">
+          {notifications.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <Bell className="h-12 w-12 text-muted-foreground mb-2" />
+              <p className="text-sm text-muted-foreground">No notifications yet</p>
+            </div>
+          ) : (
+            <div className="divide-y">
+              {notifications.map((notification) => (
+                <div
+                  key={notification.id}
+                  className={`p-4 hover-elevate active-elevate-2 transition-colors ${
+                    !notification.isRead ? 'bg-accent/10' : ''
+                  }`}
+                  data-testid={`notification-${notification.id}`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="text-2xl flex-shrink-0">
+                      {getNotificationIcon(notification.type)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="text-sm font-medium leading-tight">
+                          {notification.title}
+                        </h4>
+                        <div className="flex items-center gap-1">
+                          {!notification.isRead && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6"
+                              onClick={(e) => handleMarkAsRead(e, notification.id)}
+                              data-testid={`button-mark-read-${notification.id}`}
+                            >
+                              <Check className="h-3 w-3" />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={(e) => handleDelete(e, notification.id)}
+                            data-testid={`button-delete-${notification.id}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                        {notification.message}
+                      </p>
+                      <span className="text-xs text-muted-foreground mt-2 block">
+                        {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </ScrollArea>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

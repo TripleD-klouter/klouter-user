@@ -16,6 +16,7 @@ import {
   socialProfiles,
   tenantSocialProfiles,
   brandProfiles,
+  notifications,
   type User, 
   type InsertUser,
   type SocialAccount,
@@ -49,6 +50,8 @@ import {
   type InsertTenantSocialProfile,
   type BrandProfile,
   type InsertBrandProfile,
+  type Notification,
+  type InsertNotification,
   type SocialPlatform,
   type BillingTier
 } from "@shared/schema";
@@ -163,6 +166,12 @@ export interface IStorage {
   getBrandProfile(tenantId: string): Promise<BrandProfile | undefined>;
   createBrandProfile(profile: InsertBrandProfile & { tenantId: string }): Promise<BrandProfile>;
   updateBrandProfile(tenantId: string, updates: Partial<BrandProfile>): Promise<BrandProfile | undefined>;
+
+  // Notification operations
+  getNotifications(tenantId: string, userId: string, unreadOnly?: boolean): Promise<Notification[]>;
+  createNotification(notification: InsertNotification & { tenantId: string; userId: string }): Promise<Notification>;
+  markNotificationAsRead(id: string): Promise<Notification | undefined>;
+  deleteNotification(id: string): Promise<boolean>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -879,6 +888,49 @@ export class DatabaseStorage implements IStorage {
       .where(eq(brandProfiles.tenantId, tenantId))
       .returning();
     return profile || undefined;
+  }
+
+  // Notification operations
+  async getNotifications(tenantId: string, userId: string, unreadOnly?: boolean): Promise<Notification[]> {
+    const conditions = [
+      eq(notifications.tenantId, tenantId),
+      eq(notifications.userId, userId)
+    ];
+    
+    if (unreadOnly) {
+      conditions.push(eq(notifications.isRead, false));
+    }
+    
+    return await db
+      .select()
+      .from(notifications)
+      .where(and(...conditions))
+      .orderBy(desc(notifications.createdAt));
+  }
+
+  async createNotification(notification: InsertNotification & { tenantId: string; userId: string }): Promise<Notification> {
+    const [newNotification] = await db
+      .insert(notifications)
+      .values(notification)
+      .returning();
+    return newNotification;
+  }
+
+  async markNotificationAsRead(id: string): Promise<Notification | undefined> {
+    const [notification] = await db
+      .update(notifications)
+      .set({ isRead: true, readAt: new Date() })
+      .where(eq(notifications.id, id))
+      .returning();
+    return notification || undefined;
+  }
+
+  async deleteNotification(id: string): Promise<boolean> {
+    const result = await db
+      .delete(notifications)
+      .where(eq(notifications.id, id))
+      .returning();
+    return result.length > 0;
   }
 }
 

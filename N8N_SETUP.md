@@ -172,6 +172,180 @@ Same structure, but includes:
 - `postsCount`: Number of posts to generate (1-30)
 - `criteria.timeframe`: day | week | 2weeks | month
 
+### Batch Scheduling with Specific Dates (Calendar Feature)
+
+The Calendar page "Schedule Post" button allows batch scheduling for specific dates.
+
+**Endpoint**: Your configured `N8N_WEBHOOK_GENERATE_BATCH_POSTS`  
+**Method**: POST  
+**Content-Type**: application/json
+
+```json
+{
+  "requestType": "batch",
+  "batchId": "batch-uuid",
+  "totalRequests": 9,
+  "requests": [
+    {
+      "requestId": "req-uuid-1",
+      "scheduledFor": "2025-10-25T00:00:00.000Z",
+      "tenantId": "tenant-uuid",
+      "userId": "user-uuid",
+      "criteria": {
+        "scheduledFor": "2025-10-25T00:00:00.000Z",
+        "topics": [],
+        "tone": "professional",
+        "targetAudience": "",
+        "additionalContext": "",
+        "userContext": {
+          "companyName": "Acme Corp",
+          "industry": "Technology",
+          "companySize": "50-200",
+          "description": "Enterprise software company..."
+        }
+      }
+    },
+    {
+      "requestId": "req-uuid-2",
+      "scheduledFor": "2025-10-27T00:00:00.000Z",
+      "tenantId": "tenant-uuid",
+      "userId": "user-uuid",
+      "criteria": { /* same structure */ }
+    }
+    // ... more requests (up to 100+)
+  ]
+}
+```
+
+**Payload Structure:**
+- `requestType`: Always "batch" for batch scheduling
+- `batchId`: Unique UUID grouping all requests in this batch
+- `totalRequests`: Total number of content requests to generate
+- `requests[]`: Array of individual generation requests
+  - Each request has its own `requestId` for independent tracking
+  - `scheduledFor`: ISO 8601 timestamp for when this post should be published
+  - All other fields same as single post generation
+
+---
+
+## Processing Batch Requests in n8n
+
+### Recommended: Split in Batches Node
+
+For optimal performance and error handling, use n8n's "Split in Batches" node to process requests in parallel batches.
+
+**Why Use Split in Batches:**
+- ✅ Prevents timeout on large batches (100+ posts)
+- ✅ Better error handling (one failure doesn't stop all)
+- ✅ Rate limit compliance (OpenAI, Claude, etc.)
+- ✅ Progress tracking per batch
+
+**Configuration:**
+
+```
+1. Webhook (receive batch payload)
+   ↓
+2. Extract Requests Array
+   Expression: {{ $json.body.requests }}
+   ↓
+3. Split in Batches Node
+   Batch Size: 10-15 items (recommended)
+   Options: 
+     - Reset: After workflow completes
+     - Continue on Error: true
+   ↓
+4. Loop Node (processes each batch)
+   ├─ For each request in batch:
+   │  ├─ Generate AI content (OpenAI/Claude)
+   │  ├─ Update Supabase (status: "processing")
+   │  ├─ Generate media if needed
+   │  └─ Update Supabase (status: "completed")
+   └─ Return to Split in Batches
+   ↓
+5. All Batches Complete
+   ↓
+6. Send Notification (via notification system)
+   "All 45 posts generated successfully"
+```
+
+**Split in Batches Settings:**
+- **Batch Size**: 10-15 (optimal for AI generation)
+  - Smaller batches (5-10): Better for rate limits, slower overall
+  - Larger batches (15-25): Faster but may hit rate limits
+- **Continue on Fail**: ✅ Enabled (don't stop entire batch on one error)
+- **Reset**: "After workflow completes"
+
+**Processing Each Request:**
+
+For each request in the batch, you must:
+1. Update its individual `content_requests` row (using `requestId`)
+2. Set status to "processing" before starting
+3. Generate unique content (don't duplicate across batch)
+4. Update with "completed" or "failed" status
+5. Include `scheduledFor` date in generated content
+
+**Example Supabase Update Node (inside loop):**
+
+```json
+{
+  "id": "{{ $item('0').$node['Split in Batches'].json.requestId }}",
+  "status": "completed",
+  "content_data": {
+    "text": "{{ $('OpenAI').json.choices[0].message.content }}",
+    "mediaUrls": [],
+    "scheduledFor": "{{ $item('0').$node['Split in Batches'].json.scheduledFor }}"
+  },
+  "completed_at": "{{ new Date().toISOString() }}",
+  "updated_at": "{{ new Date().toISOString() }}"
+}
+```
+
+**Error Handling in Batch:**
+
+```json
+{
+  "id": "{{ $item('0').$node['Split in Batches'].json.requestId }}",
+  "status": "failed",
+  "error_message": "{{ $error.message }}",
+  "completed_at": "{{ new Date().toISOString() }}"
+}
+```
+
+### Notification Integration
+
+After batch completion, create a notification:
+
+**Success Notification:**
+```typescript
+POST /api/notifications
+{
+  "tenantId": "{{ $('Webhook').json.body.requests[0].tenantId }}",
+  "userId": "{{ $('Webhook').json.body.requests[0].userId }}",
+  "type": "batch_completed",
+  "title": "Batch Generation Complete",
+  "message": "Successfully generated {{ $('Webhook').json.body.totalRequests }} posts",
+  "metadata": {
+    "batchId": "{{ $('Webhook').json.body.batchId }}",
+    "successCount": {{ $('Webhook').json.body.totalRequests }},
+    "failedCount": 0
+  }
+}
+```
+
+**Partial Success Notification:**
+```typescript
+{
+  "type": "batch_partial",
+  "title": "Batch Generation Completed with Errors",
+  "message": "Generated 42 of 45 posts. 3 posts failed.",
+  "metadata": {
+    "batchId": "batch-uuid",
+    "successCount": 42,
+    "failedCount": 3
+  }
+}
+```
+
 ---
 
 ## Supabase Update Configuration
