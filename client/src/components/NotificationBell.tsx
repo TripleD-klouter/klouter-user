@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Bell, Check, Trash2, X } from "lucide-react";
+import { Bell, Check, Trash2, X, Calendar, CheckCircle, PartyPopper, AlertTriangle, Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -122,17 +122,18 @@ export function NotificationBell() {
   };
 
   const getNotificationIcon = (type: string) => {
+    const iconClass = "h-5 w-5";
     switch (type) {
       case 'batch_scheduled':
-        return '📅';
+        return <Calendar className={iconClass} />;
       case 'batch_ready_for_approval':
-        return '✅';
+        return <CheckCircle className={iconClass} />;
       case 'batch_completed':
-        return '🎉';
+        return <PartyPopper className={iconClass} />;
       case 'batch_error':
-        return '⚠️';
+        return <AlertTriangle className={`${iconClass} text-destructive`} />;
       default:
-        return '📢';
+        return <Megaphone className={iconClass} />;
     }
   };
 
@@ -184,7 +185,7 @@ export function NotificationBell() {
                   data-testid={`notification-${notification.id}`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="text-2xl flex-shrink-0">
+                    <div className="flex-shrink-0 mt-0.5">
                       {getNotificationIcon(notification.type)}
                     </div>
                     <div className="flex-1 min-w-0">

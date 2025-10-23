@@ -8,6 +8,7 @@ import { format, parseISO } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ScheduleBatchDialog } from "@/components/ScheduleBatchDialog";
+import { BatchStatusTracker } from "@/components/BatchStatusTracker";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -212,6 +213,8 @@ export default function Calendar() {
           </CardContent>
         </Card>
       </div>
+
+      <BatchStatusTracker />
 
       <Tabs defaultValue="schedule" className="space-y-4">
         <TabsList>
