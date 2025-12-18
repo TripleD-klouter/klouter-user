@@ -62,7 +62,7 @@ Preferred communication style: Simple, everyday language.
 - **Clerk**: User authentication, session management, user profiles, and JWT token verification.
 
 ### Payment Processing
-- **Stripe**: Subscription billing, payment processing, tiered pricing, and customer management.
+- **Stripe via Replit Connector**: Subscription billing using stripe-replit-sync for automatic data synchronization. Credentials fetched securely from Replit connection API (not environment variables). Webhook registered at `/api/stripe/webhook` BEFORE express.json() middleware for proper signature verification. Stripe data synced to `stripe` schema in PostgreSQL. Key files: `server/stripeClient.ts` (credential fetching), `server/webhookHandlers.ts` (event processing), `server/stripeService.ts` (database queries), `server/index.ts` (initialization).
 
 ### Database & Storage
 - **Neon Database**: Managed PostgreSQL hosting.

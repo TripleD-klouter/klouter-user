@@ -41,7 +41,8 @@ import {
   tenantSocialProfiles,
   brandProfiles
 } from "@shared/schema";
-import Stripe from 'stripe';
+import { getUncachableStripeClient, getStripePublishableKey } from './stripeClient';
+import { stripeService } from './stripeService';
 import { 
   authenticateClerk, 
   authorizeUser
@@ -110,9 +111,9 @@ import { createClient } from '@supabase/supabase-js';
 import multer from 'multer';
 import path from 'path';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2025-08-27.basil',
-});
+// Stripe client is now managed via stripeClient.ts using Replit connector
+// Use getUncachableStripeClient() for direct Stripe API calls
+// Use stripeService for common operations
 
 // Initialize Supabase client for server-side storage operations
 const supabaseUrl = process.env.SUPABASE_URL!;
@@ -1093,6 +1094,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/billing/subscription", authenticateClerk, async (req, res) => {
     try {
+      const stripe = await getUncachableStripeClient();
+      
       // Find customer by email
       const customers = await stripe.customers.list({
         email: req.user!.email,
@@ -1121,54 +1124,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Require authentication for products (security improvement)
+  // Products endpoint - uses stripe-replit-sync database
   app.get("/api/billing/products", authenticateClerk, async (req, res) => {
     try {
-      const products = await stripe.products.list({
-        active: true,
-        expand: ['data.default_price'],
-      });
+      // Query products from stripe schema (synced by stripe-replit-sync)
+      const products = await stripeService.listProductsWithPrices();
+      
+      // Group by product
+      const productsMap = new Map();
+      for (const row of products as any[]) {
+        if (!productsMap.has(row.product_id)) {
+          productsMap.set(row.product_id, {
+            id: row.product_id,
+            name: row.product_name,
+            description: row.product_description,
+            active: row.product_active,
+            metadata: row.product_metadata,
+            prices: []
+          });
+        }
+        if (row.price_id) {
+          productsMap.get(row.product_id).prices.push({
+            id: row.price_id,
+            unit_amount: row.unit_amount,
+            currency: row.currency,
+            recurring: row.recurring,
+            active: row.price_active,
+          });
+        }
+      }
 
-      res.json({ products: products.data });
+      res.json({ products: Array.from(productsMap.values()) });
     } catch (error) {
       console.error('Error fetching products:', error);
       res.status(500).json({ error: "Failed to fetch products" });
     }
   });
 
-  // Simple Stripe webhook for subscription updates
-  app.post("/api/webhooks/stripe", express.raw({ type: 'application/json' }), async (req, res) => {
-    const sig = req.headers['stripe-signature'];
-    const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
-    
-    if (!sig || !endpointSecret) {
-      return res.status(400).json({ error: 'Missing webhook signature or secret' });
-    }
-
-    try {
-      const event = stripe.webhooks.constructEvent(req.body, sig as string, endpointSecret);
-      
-      // Handle subscription events
-      switch (event.type) {
-        case 'customer.subscription.created':
-        case 'customer.subscription.updated':
-        case 'customer.subscription.deleted':
-          console.log(`Handled ${event.type}:`, event.data.object.id);
-          // TODO: Update user tier in database based on subscription status
-          break;
-        case 'checkout.session.completed':
-          console.log('Checkout completed:', event.data.object.id);
-          break;
-        default:
-          console.log(`Unhandled event type: ${event.type}`);
-      }
-
-      res.json({ received: true });
-    } catch (error) {
-      console.error('Stripe webhook error:', error);
-      res.status(400).json({ error: 'Webhook processing failed' });
-    }
-  });
+  // NOTE: Stripe webhook is now handled in index.ts at /api/stripe/webhook
+  // This uses stripe-replit-sync for automatic data synchronization
 
   // User profile management (Clerk handles authentication)
   app.get("/api/user/profile", authenticateClerk, async (req, res) => {
@@ -2999,6 +2993,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const userData = user[0];
       const tenantData = tenant[0];
+
+      // Get Stripe client from connector
+      const stripe = await getUncachableStripeClient();
 
       // Create or retrieve Stripe customer (tenant-level)
       let customerId = tenantData.stripeCustomerId;
