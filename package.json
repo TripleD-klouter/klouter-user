@@ -117,6 +117,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.21",
+    "baseline-browser-mapping": "^2.9.10",
     "drizzle-kit": "^0.30.6",
     "esbuild": "^0.25.10",
     "postcss": "^8.5.6",
