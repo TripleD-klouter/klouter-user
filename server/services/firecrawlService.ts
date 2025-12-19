@@ -11,6 +11,7 @@ interface BrandAnalysisResult {
 
 export class FirecrawlService {
   private app: FirecrawlApp | null = null;
+  private maxRetries = 3;
 
   constructor() {
     const apiKey = process.env.FIRECRAWL_API_KEY;
@@ -25,12 +26,53 @@ export class FirecrawlService {
     }
   }
 
+  private async sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  private isRetryableError(error: any): boolean {
+    const message = error?.message || String(error);
+    return message.includes('No response received') || 
+           message.includes('timeout') || 
+           message.includes('network') ||
+           message.includes('ECONNRESET') ||
+           message.includes('ETIMEDOUT');
+  }
+
+  private async scrapeWithRetry(url: string, options: any): Promise<any> {
+    let lastError: Error | null = null;
+    
+    for (let attempt = 0; attempt < this.maxRetries; attempt++) {
+      try {
+        console.log(`Firecrawl scrape attempt ${attempt + 1}/${this.maxRetries} for ${url}`);
+        const result = await this.app!.scrapeUrl(url, {
+          ...options,
+          timeout: 60000 // 60 second timeout
+        });
+        return result;
+      } catch (error: any) {
+        lastError = error;
+        console.error(`Firecrawl attempt ${attempt + 1} failed:`, error.message);
+        
+        if (this.isRetryableError(error) && attempt < this.maxRetries - 1) {
+          const waitTime = Math.pow(2, attempt) * 1000; // exponential backoff: 1s, 2s, 4s
+          console.log(`Retrying in ${waitTime / 1000} seconds...`);
+          await this.sleep(waitTime);
+        } else if (!this.isRetryableError(error)) {
+          throw error; // non-retryable error
+        }
+      }
+    }
+    
+    throw lastError || new Error('Max retries reached');
+  }
+
   async analyzeWebsite(url: string): Promise<BrandAnalysisResult> {
     this.ensureInitialized();
     
     try {
-      // Scrape the website to get content
-      const scrapeResult = await this.app!.scrapeUrl(url, {
+      // Scrape the website to get content with retry logic
+      const scrapeResult = await this.scrapeWithRetry(url, {
         formats: ['markdown', 'html']
       });
 
@@ -98,7 +140,7 @@ export class FirecrawlService {
     this.ensureInitialized();
     
     try {
-      const result = await this.app!.scrapeUrl(url, {
+      const result = await this.scrapeWithRetry(url, {
         formats: ['markdown', 'html']
       });
 
