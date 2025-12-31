@@ -209,6 +209,11 @@ export function decryptToken(encryptedToken: string): string {
     const encrypted = encryptedHex;
     const authTag = Buffer.from(authTagHex, 'hex');
     
+    // Validate auth tag length to prevent tag truncation attacks
+    if (authTag.length !== 16) {
+      throw new Error('Invalid authentication tag length - expected 16 bytes');
+    }
+    
     // Derive the same encryption key using HKDF
     const derivedKey = hkdf(sha256, Buffer.from(masterKey), salt, Buffer.from('oauth-token-encryption'), 32);
     
