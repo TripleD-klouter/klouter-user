@@ -152,7 +152,7 @@ export abstract class OAuthProvider {
       
       const derivedKey = hkdf(sha256, Buffer.from(masterKey), salt, Buffer.from('oauth-token-encryption'), 32);
       
-      const decipher = createDecipheriv(algorithm, Buffer.from(derivedKey), iv);
+      const decipher = createDecipheriv(algorithm, Buffer.from(derivedKey), iv, { authTagLength: 16 });
       decipher.setAuthTag(authTag);
       
       let decrypted = decipher.update(encryptedHex, 'hex', 'utf8');
