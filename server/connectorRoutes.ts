@@ -386,7 +386,7 @@ export function registerConnectorRoutes(app: Express) {
   });
 
   async function setRLSUserId(userId: string) {
-    await db.execute(sql.raw(`SET app.current_user_id = '${userId}'`));
+    await db.execute(sql`SET app.current_user_id = ${userId}`);
   }
 
   app.get("/api/profiles/shared", authenticateClerk, async (req, res) => {
