@@ -217,7 +217,7 @@ export function decryptToken(encryptedToken: string): string {
     // Derive the same encryption key using HKDF
     const derivedKey = hkdf(sha256, Buffer.from(masterKey), salt, Buffer.from('oauth-token-encryption'), 32);
     
-    const decipher = createDecipheriv(algorithm, Buffer.from(derivedKey), iv, { authTagLength: 16 });
+    const decipher = createDecipheriv(algorithm, Buffer.from(derivedKey), iv);
     decipher.setAuthTag(authTag); // Set auth tag for integrity verification
     
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');
