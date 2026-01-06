@@ -125,17 +125,7 @@ export function PostComposer() {
     },
     onSuccess: (data) => {
       if (data.status === "generated" && data.content) {
-        // Handle content that may be a string (JSON) or already parsed object
-        let contentObj = data.content;
-        if (typeof contentObj === 'string') {
-          try {
-            contentObj = JSON.parse(contentObj);
-          } catch (e) {
-            console.error('Failed to parse content:', e);
-          }
-        }
-        const content = contentObj?.post_text || contentObj?.text || contentObj?.content || "";
-        setPostText(content);
+        setPostText(data.content.text || data.content.content || "");
         toast({
           title: "Post Generated!",
           description: "AI has created your post. Review and edit as needed.",
@@ -284,18 +274,7 @@ export function PostComposer() {
           const requestType = request.requestType || 'single';
           
           if (requestType === 'single') {
-            // Handle contentData that may be a string (JSON) or already parsed object
-            let contentObj = request.contentData;
-            if (typeof contentObj === 'string') {
-              try {
-                contentObj = JSON.parse(contentObj);
-              } catch (e) {
-                console.error('Failed to parse contentData:', e);
-              }
-            }
-            // Support various key names: post_text, text, content
-            const content = contentObj?.post_text || contentObj?.text || contentObj?.content || "";
-            console.log('[AI Poll] Extracted content:', content.substring(0, 100) + '...');
+            const content = request.contentData.text || request.contentData.content || "";
             setPostText(content);
             toast({
               title: "Post Generated!",
