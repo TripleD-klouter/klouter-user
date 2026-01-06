@@ -2,10 +2,86 @@ import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
 import { runMigrations } from 'stripe-replit-sync';
 import { registerRoutes } from "./routes";
-import { setupVite, serveStatic, log } from "./vite";
+import { log } from "./vite";
 import { tokenRefreshService } from "./tokenRefreshService";
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
+import { createServer as createViteServer, createLogger } from "vite";
+import viteConfig from "../vite.config";
+import { nanoid } from "nanoid";
+import fs from "fs";
+import path from "path";
+import type { Server } from "http";
+import type { Express } from "express";
+
+const viteLogger = createLogger();
+
+// Express 5 compatible version of setupVite
+async function setupViteExpress5(app: Express, server: Server) {
+  const serverOptions = {
+    middlewareMode: true,
+    hmr: { server },
+    allowedHosts: true as const,
+  };
+
+  const vite = await createViteServer({
+    ...viteConfig,
+    configFile: false,
+    customLogger: {
+      ...viteLogger,
+      error: (msg, options) => {
+        viteLogger.error(msg, options);
+        process.exit(1);
+      },
+    },
+    server: serverOptions,
+    appType: "custom",
+  });
+
+  app.use(vite.middlewares);
+  // Express 5 requires named wildcards - use {*splat} to match all paths including root
+  app.use("/{*splat}", async (req, res, next) => {
+    const url = req.originalUrl;
+
+    try {
+      const clientTemplate = path.resolve(
+        import.meta.dirname,
+        "..",
+        "client",
+        "index.html",
+      );
+
+      let template = await fs.promises.readFile(clientTemplate, "utf-8");
+      template = template.replace(
+        `src="/src/main.tsx"`,
+        `src="/src/main.tsx?v=${nanoid()}"`,
+      );
+      const page = await vite.transformIndexHtml(url, template);
+      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+    } catch (e) {
+      vite.ssrFixStacktrace(e as Error);
+      next(e);
+    }
+  });
+}
+
+// Express 5 compatible version of serveStatic
+function serveStaticExpress5(app: Express) {
+  const distPath = path.resolve(import.meta.dirname, "public");
+
+  if (!fs.existsSync(distPath)) {
+    throw new Error(
+      `Could not find the build directory: ${distPath}, make sure to build the client first`,
+    );
+  }
+
+  app.use(express.static(distPath));
+
+  // Express 5 requires named wildcards
+  app.use("/{*splat}", (_req, res) => {
+    res.sendFile(path.resolve(distPath, "index.html"));
+  });
+}
 
 const app = express();
 
@@ -134,9 +210,9 @@ app.use((req, res, next) => {
   // setting up all the other routes so the catch-all route
   // doesn't interfere with the other routes
   if (app.get("env") === "development") {
-    await setupVite(app, server);
+    await setupViteExpress5(app, server);
   } else {
-    serveStatic(app);
+    serveStaticExpress5(app);
   }
 
   // ALWAYS serve the app on the port specified in the environment variable PORT
