@@ -386,7 +386,10 @@ export function registerConnectorRoutes(app: Express) {
   });
 
   async function setRLSUserId(userId: string) {
-    await db.execute(sql`SET app.current_user_id = ${userId}`);
+    // PostgreSQL SET command doesn't support parameterized queries
+    // Sanitize the userId to prevent SQL injection (remove any quotes)
+    const sanitizedUserId = userId.replace(/'/g, "''");
+    await db.execute(sql.raw(`SET app.current_user_id = '${sanitizedUserId}'`));
   }
 
   app.get("/api/profiles/shared", authenticateClerk, async (req, res) => {
