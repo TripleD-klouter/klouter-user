@@ -4470,6 +4470,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Helper function to parse and normalize N8N content data format
+  function parseN8NContentData(contentData: any): any {
+    if (!contentData) return null;
+    
+    try {
+      let parsed = contentData;
+      
+      // Handle double-escaped JSON string from N8N (e.g., "\"{ ... }\"")
+      if (typeof parsed === 'string') {
+        // Remove leading/trailing quotes and whitespace
+        let cleanStr = parsed.trim();
+        if (cleanStr.startsWith('"') && cleanStr.endsWith('"')) {
+          cleanStr = cleanStr.slice(1, -1);
+        }
+        // Unescape escaped quotes
+        cleanStr = cleanStr.replace(/\\"/g, '"');
+        // Try to parse the JSON
+        try {
+          parsed = JSON.parse(cleanStr);
+        } catch {
+          // If parsing fails, try one more unescape level
+          cleanStr = cleanStr.replace(/\\\\/g, '\\');
+          try {
+            parsed = JSON.parse(cleanStr);
+          } catch {
+            // Return the original string as content if all parsing fails
+            return { text: String(contentData), content: String(contentData) };
+          }
+        }
+      }
+      
+      // Handle array content (batch requests) - return untouched
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+      
+      // Now handle the parsed object - normalize field names
+      if (typeof parsed === 'object' && parsed !== null) {
+        const normalized: any = { ...parsed };
+        
+        // Map post_text to text and content for backwards compatibility
+        if (parsed.post_text) {
+          normalized.text = parsed.post_text;
+          normalized.content = parsed.post_text;
+        }
+        
+        // Map key_takeaways to keyTakeaways
+        if (parsed.key_takeaways) {
+          normalized.keyTakeaways = parsed.key_takeaways;
+        }
+        
+        return normalized;
+      }
+      
+      return { text: String(contentData), content: String(contentData) };
+    } catch (e) {
+      console.error('Error parsing N8N content data:', e);
+      return { text: String(contentData), content: String(contentData) };
+    }
+  }
+
   // Get content request status by ID
   app.get("/api/ai/requests/:requestId", authenticateClerk, async (req, res) => {
     try {
@@ -4495,7 +4556,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Content request not found" });
       }
 
-      res.json(request);
+      // Parse and normalize the content data from N8N format
+      const normalizedContentData = parseN8NContentData(request.contentData);
+      
+      res.json({
+        ...request,
+        contentData: normalizedContentData,
+      });
     } catch (error) {
       console.error("Error fetching content request:", error);
       res.status(500).json({ error: "Failed to fetch content request" });
