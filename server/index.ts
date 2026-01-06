@@ -39,8 +39,8 @@ async function setupViteExpress5(app: Express, server: Server) {
   });
 
   app.use(vite.middlewares);
-  // Express 5 requires named wildcards - use {*splat} to match all paths including root
-  app.use("/{*splat}", async (req, res, next) => {
+  // Catch-all middleware to serve the SPA (no path = matches all routes not handled above)
+  app.use(async (req, res, next) => {
     const url = req.originalUrl;
 
     try {
@@ -77,8 +77,8 @@ function serveStaticExpress5(app: Express) {
 
   app.use(express.static(distPath));
 
-  // Express 5 requires named wildcards
-  app.use("/{*splat}", (_req, res) => {
+  // Catch-all to serve index.html for SPA routes
+  app.use((_req, res) => {
     res.sendFile(path.resolve(distPath, "index.html"));
   });
 }
