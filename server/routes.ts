@@ -151,12 +151,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Object Storage endpoints for image uploads
-  // Protected file serving endpoint
-  app.get("/objects/*", authenticateClerk, async (req, res) => {
+  // Protected file serving endpoint - Express 5 requires named wildcards
+  app.get("/objects/{*splat}", authenticateClerk, async (req, res) => {
     const userId = req.user!.id;
     const objectStorageService = new ObjectStorageService();
     try {
-      const pathParam = req.params[0] || req.path.replace(/^\/objects\//, "");
+      const pathParam = (req.params as any).splat || req.path.replace(/^\/objects\//, "");
       const objectFile = await objectStorageService.getObjectEntityFile(pathParam);
       const canAccess = await objectStorageService.canAccessObjectEntity({
         objectFile,
