@@ -152,11 +152,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Object Storage endpoints for image uploads
   // Protected file serving endpoint
-  app.use("/objects", authenticateClerk, async (req, res) => {
+  app.get("/objects/*", authenticateClerk, async (req, res) => {
     const userId = req.user!.id;
     const objectStorageService = new ObjectStorageService();
     try {
-      const objectFile = await objectStorageService.getObjectEntityFile(req.path);
+      const pathParam = req.params[0] || req.path.replace(/^\/objects\//, "");
+      const objectFile = await objectStorageService.getObjectEntityFile(pathParam);
       const canAccess = await objectStorageService.canAccessObjectEntity({
         objectFile,
         userId: userId,
