@@ -100,11 +100,11 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
     queryKey: ['/api/tenants/current'],
   });
 
-  const { data: profilesData } = useQuery<SocialProfile[]>({
-    queryKey: ['/api/social/profiles'],
+  const { data: accountsData } = useQuery<{ accounts: SocialProfile[] }>({
+    queryKey: ['/api/social/accounts'],
   });
 
-  const connectedProfiles = profilesData?.filter(p => p.isConnected) || [];
+  const connectedProfiles = accountsData?.accounts?.filter(p => p.isConnected) || [];
   const autoApprove = tenantData?.tenant?.autoApproveAIPosts ?? false;
 
   const toggleProfile = (profileId: string) => {

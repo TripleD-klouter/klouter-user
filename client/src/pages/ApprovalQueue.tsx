@@ -123,10 +123,10 @@ export default function ApprovalQueue() {
   const { toast } = useToast();
 
   // Fetch connected profiles for profile selection
-  const { data: profilesData } = useQuery<SocialProfile[]>({
-    queryKey: ['/api/social/profiles'],
+  const { data: accountsData } = useQuery<{ accounts: SocialProfile[] }>({
+    queryKey: ['/api/social/accounts'],
   });
-  const connectedProfiles = profilesData?.filter(p => p.isConnected) || [];
+  const connectedProfiles = accountsData?.accounts?.filter(p => p.isConnected) || [];
 
   // Separate query for pending count (always unfiltered)
   const { data: pendingData } = useQuery<{ approvals: Approval[] }>({
