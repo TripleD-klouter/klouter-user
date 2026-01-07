@@ -9,11 +9,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye, Users } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import { format } from "date-fns";
+
+interface SocialProfile {
+  id: string;
+  platform: string;
+  accountName: string;
+  isConnected: boolean;
+}
 
 // Helper function to parse N8N content format (handles JSON with post_text field)
 function parseContentText(content: string): string {
@@ -108,10 +116,17 @@ export default function ApprovalQueue() {
   const [selectedTab, setSelectedTab] = useState("all");
   const [editingApproval, setEditingApproval] = useState<Approval | null>(null);
   const [editedContent, setEditedContent] = useState("");
+  const [editedProfileId, setEditedProfileId] = useState<string>("");
   const [rejectingApproval, setRejectingApproval] = useState<Approval | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [viewingApproval, setViewingApproval] = useState<Approval | null>(null);
   const { toast } = useToast();
+
+  // Fetch connected profiles for profile selection
+  const { data: profilesData } = useQuery<SocialProfile[]>({
+    queryKey: ['/api/social/profiles'],
+  });
+  const connectedProfiles = profilesData?.filter(p => p.isConnected) || [];
 
   // Separate query for pending count (always unfiltered)
   const { data: pendingData } = useQuery<{ approvals: Approval[] }>({
@@ -209,12 +224,13 @@ export default function ApprovalQueue() {
   });
 
   const editMutation = useMutation({
-    mutationFn: ({ approvalId, content }: { approvalId: string; content: string }) =>
-      apiRequest('PATCH', `/api/post-approvals/${approvalId}`, { content }),
+    mutationFn: ({ approvalId, content, profileId }: { approvalId: string; content: string; profileId?: string }) =>
+      apiRequest('PATCH', `/api/post-approvals/${approvalId}`, { content, profileId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
       setEditingApproval(null);
       setEditedContent("");
+      setEditedProfileId("");
       toast({
         title: "Approval updated",
         description: "The post content has been updated.",
@@ -279,6 +295,7 @@ export default function ApprovalQueue() {
     editMutation.mutate({
       approvalId: editingApproval.approval.id,
       content: editedContent,
+      profileId: editedProfileId || undefined,
     });
   };
 
@@ -292,6 +309,7 @@ export default function ApprovalQueue() {
     setEditingApproval(approval);
     // Use parsed content for editing so user sees clean text
     setEditedContent(parseContentText(approval.approval.content));
+    setEditedProfileId(approval.profile?.id || "");
   };
 
   const openRejectDialog = (approval: Approval) => {
@@ -493,6 +511,32 @@ export default function ApprovalQueue() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="profile">Target Profile</Label>
+              <Select value={editedProfileId} onValueChange={setEditedProfileId}>
+                <SelectTrigger data-testid="select-profile-trigger">
+                  <SelectValue placeholder="Select a profile to post to" />
+                </SelectTrigger>
+                <SelectContent>
+                  {connectedProfiles.map((profile) => {
+                    const platformKey = profile.platform as keyof typeof platformIcons;
+                    const platformData = platformIcons[platformKey] || platformIcons.linkedin;
+                    const PlatformIcon = platformData.Icon;
+                    return (
+                      <SelectItem key={profile.id} value={profile.id} data-testid={`select-profile-${profile.id}`}>
+                        <div className="flex items-center gap-2">
+                          <PlatformIcon className={`h-4 w-4 ${platformData.color}`} />
+                          <span>{profile.accountName}</span>
+                        </div>
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+              {connectedProfiles.length === 0 && (
+                <p className="text-xs text-muted-foreground">No connected profiles available.</p>
+              )}
+            </div>
             <div className="space-y-2">
               <Label htmlFor="content">Post Content</Label>
               <Textarea

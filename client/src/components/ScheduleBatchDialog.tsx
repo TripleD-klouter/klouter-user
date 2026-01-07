@@ -6,16 +6,31 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Calendar as CalendarIcon, Sparkles, X, AlertCircle, Clock, CheckCircle2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Calendar as CalendarIcon, Sparkles, X, AlertCircle, Clock, CheckCircle2, Linkedin, Twitter, Instagram, Facebook, Users } from "lucide-react";
 import { format, addDays, addWeeks, startOfWeek, endOfWeek, isSameDay } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
+
+interface SocialProfile {
+  id: string;
+  platform: string;
+  accountName: string;
+  isConnected: boolean;
+}
 
 interface ScheduleBatchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSchedule: (dates: Date[], postsPerDate: number) => void;
+  onSchedule: (dates: Date[], postsPerDate: number, profileIds: string[]) => void;
   isScheduling?: boolean;
 }
+
+const platformConfig = {
+  linkedin: { icon: Linkedin, name: "LinkedIn", color: "text-blue-600" },
+  twitter: { icon: Twitter, name: "X (Twitter)", color: "text-gray-800 dark:text-gray-200" },
+  instagram: { icon: Instagram, name: "Instagram", color: "text-pink-500" },
+  facebook: { icon: Facebook, name: "Facebook", color: "text-blue-500" },
+};
 
 type QuickPreset = {
   id: string;
@@ -79,12 +94,34 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
   const [selectedDates, setSelectedDates] = useState<Date[]>([]);
   const [postsPerDate, setPostsPerDate] = useState<number>(1);
   const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
 
   const { data: tenantData } = useQuery<{ tenant: { autoApproveAIPosts: boolean } }>({
     queryKey: ['/api/tenants/current'],
   });
 
+  const { data: profilesData } = useQuery<SocialProfile[]>({
+    queryKey: ['/api/social/profiles'],
+  });
+
+  const connectedProfiles = profilesData?.filter(p => p.isConnected) || [];
   const autoApprove = tenantData?.tenant?.autoApproveAIPosts ?? false;
+
+  const toggleProfile = (profileId: string) => {
+    setSelectedProfileIds(prev => 
+      prev.includes(profileId) 
+        ? prev.filter(id => id !== profileId)
+        : [...prev, profileId]
+    );
+  };
+
+  const selectAllProfiles = () => {
+    if (selectedProfileIds.length === connectedProfiles.length) {
+      setSelectedProfileIds([]);
+    } else {
+      setSelectedProfileIds(connectedProfiles.map(p => p.id));
+    }
+  };
 
   const handleSelectDate = (date: Date | undefined) => {
     if (!date) return;
@@ -106,8 +143,8 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
   };
 
   const handleSchedule = () => {
-    if (selectedDates.length === 0 || postsPerDate < 1) return;
-    onSchedule(selectedDates, postsPerDate);
+    if (selectedDates.length === 0 || postsPerDate < 1 || selectedProfileIds.length === 0) return;
+    onSchedule(selectedDates, postsPerDate, selectedProfileIds);
   };
 
   const totalPosts = selectedDates.length * postsPerDate;
@@ -116,6 +153,7 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
     setSelectedDates([]);
     setPostsPerDate(1);
     setActivePreset(null);
+    setSelectedProfileIds([]);
   };
 
   const handleClose = (open: boolean) => {
@@ -198,7 +236,65 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
               </div>
             )}
 
-            {selectedDates.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium flex items-center gap-2">
+                  <Users className="h-4 w-4 text-primary" />
+                  Select Profiles to Post To
+                </CardTitle>
+                <CardDescription>Choose which social media profiles will receive these posts</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {connectedProfiles.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No connected profiles. Connect a social account first.</p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between mb-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={selectAllProfiles}
+                        data-testid="button-select-all-profiles"
+                      >
+                        {selectedProfileIds.length === connectedProfiles.length ? "Deselect All" : "Select All"}
+                      </Button>
+                      <span className="text-xs text-muted-foreground">
+                        {selectedProfileIds.length} of {connectedProfiles.length} selected
+                      </span>
+                    </div>
+                    <div className="space-y-2 max-h-40 overflow-y-auto">
+                      {connectedProfiles.map((profile) => {
+                        const config = platformConfig[profile.platform as keyof typeof platformConfig];
+                        const Icon = config?.icon || Users;
+                        const isSelected = selectedProfileIds.includes(profile.id);
+                        
+                        return (
+                          <div
+                            key={profile.id}
+                            className="flex items-center space-x-3 p-2 rounded-md border hover-elevate cursor-pointer"
+                            onClick={() => toggleProfile(profile.id)}
+                            data-testid={`profile-item-${profile.id}`}
+                          >
+                            <Checkbox 
+                              checked={isSelected}
+                              onCheckedChange={() => toggleProfile(profile.id)}
+                              data-testid={`checkbox-profile-${profile.id}`}
+                            />
+                            <Icon className={`h-4 w-4 ${config?.color || 'text-gray-500'}`} />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium truncate">{profile.accountName}</p>
+                              <p className="text-xs text-muted-foreground">{config?.name || profile.platform}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+
+            {selectedDates.length > 0 && selectedProfileIds.length > 0 && (
               <Card>
                 <CardContent className="pt-6 space-y-3">
                   <div className="flex items-start gap-3">
@@ -220,6 +316,30 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
                         ))}
                         {selectedDates.length > 10 && (
                           <Badge variant="secondary">+{selectedDates.length - 10} more</Badge>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3 pt-3 border-t">
+                    <Users className="h-5 w-5 text-primary mt-0.5" />
+                    <div className="flex-1">
+                      <p className="text-sm font-medium">Posting to {selectedProfileIds.length} profile{selectedProfileIds.length !== 1 ? 's' : ''}</p>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {selectedProfileIds.slice(0, 5).map((profileId) => {
+                          const profile = connectedProfiles.find(p => p.id === profileId);
+                          if (!profile) return null;
+                          const config = platformConfig[profile.platform as keyof typeof platformConfig];
+                          const Icon = config?.icon || Users;
+                          return (
+                            <Badge key={profileId} variant="secondary" className="text-xs gap-1">
+                              <Icon className={`h-3 w-3 ${config?.color || 'text-gray-500'}`} />
+                              {profile.accountName}
+                            </Badge>
+                          );
+                        })}
+                        {selectedProfileIds.length > 5 && (
+                          <Badge variant="secondary" className="text-xs">+{selectedProfileIds.length - 5} more</Badge>
                         )}
                       </div>
                     </div>
@@ -290,7 +410,7 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
             </Button>
             <Button
               onClick={handleSchedule}
-              disabled={isScheduling || selectedDates.length === 0 || postsPerDate < 1}
+              disabled={isScheduling || selectedDates.length === 0 || postsPerDate < 1 || selectedProfileIds.length === 0}
               data-testid="button-schedule-batch"
             >
               <Sparkles className="mr-2 h-4 w-4" />

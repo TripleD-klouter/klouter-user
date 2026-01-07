@@ -2794,7 +2794,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
-      const { content, mediaUrls, scheduledFor } = req.body;
+      const { content, mediaUrls, scheduledFor, profileId } = req.body;
       
       // Get current tenant
       const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
@@ -2830,6 +2830,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (scheduledFor !== undefined) {
         updates.scheduledFor = scheduledFor ? new Date(scheduledFor) : null;
       }
+      if (profileId !== undefined) updates.profileId = profileId;
       
       // Update approval
       const updatedApproval = await db
@@ -4329,7 +4330,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ error: "Authentication required" });
       }
 
-      const { dates, postsPerDate } = req.body;
+      const { dates, postsPerDate, profileIds } = req.body;
 
       if (!Array.isArray(dates) || dates.length === 0) {
         return res.status(400).json({ error: "Dates array is required and must not be empty" });
@@ -4337,6 +4338,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (!postsPerDate || postsPerDate < 1 || postsPerDate > 10) {
         return res.status(400).json({ error: "postsPerDate must be between 1 and 10" });
+      }
+
+      if (!Array.isArray(profileIds) || profileIds.length === 0) {
+        return res.status(400).json({ error: "profileIds array is required and must not be empty" });
       }
 
       // Get user's tenant
@@ -4376,6 +4381,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             batchId,
             criteriaJson: {
               scheduledFor: scheduledDate.toISOString(),
+              profileIds,
               topics: [],
               tone: "professional",
               targetAudience: "",

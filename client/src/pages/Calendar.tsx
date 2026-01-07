@@ -97,10 +97,11 @@ export default function Calendar() {
 
   // Batch scheduling mutation
   const scheduleBatchMutation = useMutation({
-    mutationFn: async ({ dates, postsPerDate }: { dates: Date[]; postsPerDate: number }) => {
+    mutationFn: async ({ dates, postsPerDate, profileIds }: { dates: Date[]; postsPerDate: number; profileIds: string[] }) => {
       return await apiRequest('POST', '/api/posts/schedule-batch', {
         dates: dates.map(d => d.toISOString()),
         postsPerDate,
+        profileIds,
       });
     },
     onSuccess: (data: any) => {
@@ -121,8 +122,8 @@ export default function Calendar() {
     },
   });
 
-  const handleScheduleBatch = (dates: Date[], postsPerDate: number) => {
-    scheduleBatchMutation.mutate({ dates, postsPerDate });
+  const handleScheduleBatch = (dates: Date[], postsPerDate: number, profileIds: string[]) => {
+    scheduleBatchMutation.mutate({ dates, postsPerDate, profileIds });
   };
 
   return (
