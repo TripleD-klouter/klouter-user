@@ -2733,20 +2733,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const approvalData = approval[0];
       
-      // Create post from approval
-      const newPost = await db.insert(posts).values({
-        tenantId,
-        userId: approvalData.userId,
-        content: approvalData.content,
-        mediaUrls: approvalData.mediaUrls,
-        profileId: approvalData.profileId,
-        platform: approvalData.platform,
-        scheduledFor: approvalData.scheduledFor,
-        status: approvalData.scheduledFor ? 'scheduled' : 'draft',
-        approvalStatus: 'approved',
-        contentRequestId: approvalData.contentRequestId,
-        batchId: approvalData.batchId,
-      }).returning();
+      // Determine which profiles to create posts for
+      // Use profileIds array if available, otherwise fall back to single profileId
+      const targetProfileIds: string[] = [];
+      if (approvalData.profileIds && approvalData.profileIds.length > 0) {
+        targetProfileIds.push(...approvalData.profileIds);
+      } else if (approvalData.profileId) {
+        targetProfileIds.push(approvalData.profileId);
+      }
+      
+      if (targetProfileIds.length === 0) {
+        return res.status(400).json({ error: "No profiles selected for this approval" });
+      }
+      
+      // Fetch profile details to get platform for each profile
+      const profiles = await db
+        .select()
+        .from(socialProfiles)
+        .where(inArray(socialProfiles.id, targetProfileIds));
+      
+      if (profiles.length === 0) {
+        return res.status(400).json({ error: "Selected profiles not found" });
+      }
+      
+      // Create a post for each selected profile
+      const createdPosts = [];
+      const postBatchId = approvalData.batchId || crypto.randomUUID();
+      
+      for (const profile of profiles) {
+        const newPost = await db.insert(posts).values({
+          tenantId,
+          userId: approvalData.userId,
+          content: approvalData.content,
+          mediaUrls: approvalData.mediaUrls,
+          profileId: profile.id,
+          platform: profile.platform,
+          scheduledFor: approvalData.scheduledFor,
+          status: approvalData.scheduledFor ? 'scheduled' : 'draft',
+          approvalStatus: 'approved',
+          contentRequestId: approvalData.contentRequestId,
+          batchId: postBatchId,
+        }).returning();
+        
+        createdPosts.push(newPost[0]);
+      }
       
       // Update approval status
       await db
@@ -2761,8 +2791,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.json({ 
         success: true, 
-        post: newPost[0],
-        message: "Post approved and created successfully"
+        posts: createdPosts,
+        postCount: createdPosts.length,
+        message: `${createdPosts.length} post(s) approved and created successfully`
       });
     } catch (error) {
       console.error("Error approving post:", error);
