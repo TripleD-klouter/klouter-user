@@ -45,11 +45,13 @@ export class FirecrawlService {
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
       try {
         console.log(`Firecrawl scrape attempt ${attempt + 1}/${this.maxRetries} for ${url}`);
-        const result = await this.app!.scrapeUrl(url, {
+        // Use the v2 scrape() method instead of the deprecated scrapeUrl()
+        const result = await this.app!.scrape(url, {
           ...options,
           timeout: 60000 // 60 second timeout
         });
-        return result;
+        // v2 API returns data directly, wrap for compatibility
+        return { success: true, ...result };
       } catch (error: any) {
         lastError = error;
         console.error(`Firecrawl attempt ${attempt + 1} failed:`, error.message);
@@ -80,8 +82,9 @@ export class FirecrawlService {
         throw new Error('Failed to scrape website content');
       }
 
-      // Extract structured brand information using Firecrawl's extract feature
-      const extractResult = await this.app!.extract([url], {
+      // Extract structured brand information using Firecrawl's extract feature (v2 API)
+      const extractResult = await this.app!.extract({
+        urls: [url],
         prompt: `Analyze this website and extract brand profile information. Provide:
 1. A concise brand voice summary (2-3 sentences describing the brand's personality and communication style)
 2. Tone traits that describe the brand (e.g., Professional, Friendly, Authoritative, Casual, Inspirational, Educational)
@@ -115,11 +118,11 @@ export class FirecrawlService {
         }
       });
 
-      if (!extractResult.success || !extractResult.data) {
+      if (!extractResult || !extractResult.data) {
         throw new Error('Failed to extract brand information');
       }
 
-      // Process and return the results
+      // Process and return the results (v2 API returns data directly)
       const data = extractResult.data as any;
       
       return {
