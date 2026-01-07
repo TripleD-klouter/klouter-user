@@ -1,0 +1,26 @@
+Stripe data synced
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+Error in token refresh service: DrizzleQueryError: Failed query: select "id", "user_id", "platform", "access_token", "refresh_token", "expires_at", "token_scopes", "is_active", "last_refreshed_at", "metadata", "created_at", "updated_at" from "social_connectors" where ("social_connectors"."is_active" = $1 and "social_connectors"."expires_at" IS NOT NULL AND "social_connectors"."expires_at" < $2::timestamp and "social_connectors"."refresh_token" IS NOT NULL and COALESCE(("social_connectors"."metadata"->>'hadToken')::boolean, true) = true)
+params: true,2026-01-08T09:38:49.312Z
+    at PostgresJsPreparedQuery.queryWithCache (/home/runner/workspace/node_modules/.pnpm/drizzle-orm@0.45.1_@neondatabase+serverless@1.0.2_@types+pg@8.16.0_gel@2.2.0_pg@8.16.3_postgres@3.4.7/node_modules/src/pg-core/session.ts:73:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async <anonymous> (/home/runner/workspace/node_modules/.pnpm/drizzle-orm@0.45.1_@neondatabase+serverless@1.0.2_@types+pg@8.16.0_gel@2.2.0_pg@8.16.3_postgres@3.4.7/node_modules/src/postgres-js/session.ts:58:17)
+    at async DatabaseStorage.getConnectorsNeedingRefresh (/home/runner/workspace/server/storage.ts:706:24)
+    at async TokenRefreshService.refreshExpiringTokens (/home/runner/workspace/server/tokenRefreshService.ts:38:26) {
+  query: `select "id", "user_id", "platform", "access_token", "refresh_token", "expires_at", "token_scopes", "is_active", "last_refreshed_at", "metadata", "created_at", "updated_at" from "social_connectors" where ("social_connectors"."is_active" = $1 and "social_connectors"."expires_at" IS NOT NULL AND "social_connectors"."expires_at" < $2::timestamp and "social_connectors"."refresh_token" IS NOT NULL and COALESCE(("social_connectors"."metadata"->>'hadToken')::boolean, true) = true)`,
+  params: [ true, '2026-01-08T09:38:49.312Z' ],
+  cause: PostgresError: connection failure during authentication
+      at ErrorResponse (file:///home/runner/workspace/node_modules/.pnpm/postgres@3.4.7/node_modules/postgres/src/connection.js:794:26)
+      at handle (file:///home/runner/workspace/node_modules/.pnpm/postgres@3.4.7/node_modules/postgres/src/connection.js:480:6)
+      at TLSSocket.data (file:///home/runner/workspace/node_modules/.pnpm/postgres@3.4.7/node_modules/postgres/src/connection.js:315:9)
+      at TLSSocket.emit (node:events:524:28)
+      at addChunk (node:internal/streams/readable:561:12)
+      at readableAddChunkPushByteMode (node:internal/streams/readable:512:3)
+      at Readable.push (node:internal/streams/readable:392:5)
+      at TLSWrap.onStreamRead (node:internal/stream_base_commons:191:23) {
+    severity_local: 'FATAL',
+    severity: 'FATAL',
+    code: '08006'
+  }
+}

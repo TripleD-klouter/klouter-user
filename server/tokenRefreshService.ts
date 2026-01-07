@@ -19,7 +19,29 @@ export class TokenRefreshService {
       await this.refreshExpiringTokens();
     }, intervalMinutes * 60 * 1000);
 
-    this.refreshExpiringTokens();
+    // Delay initial check by 10 seconds to allow database to warm up
+    setTimeout(() => {
+      this.refreshExpiringTokensWithRetry(3, 5000);
+    }, 10000);
+  }
+
+  private async refreshExpiringTokensWithRetry(maxRetries: number, delayMs: number) {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        await this.refreshExpiringTokens();
+        return;
+      } catch (error) {
+        const isConnectionError = error instanceof Error && 
+          (error.message.includes('connection') || error.message.includes('08006'));
+        
+        if (isConnectionError && attempt < maxRetries) {
+          console.log(`[TokenRefresh] Database connection failed, retrying in ${delayMs / 1000}s (attempt ${attempt}/${maxRetries})`);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        } else {
+          console.error(`[TokenRefresh] Failed after ${attempt} attempts:`, error);
+        }
+      }
+    }
   }
 
   stop() {
@@ -35,7 +57,30 @@ export class TokenRefreshService {
     try {
       console.log('Checking for tokens that need refresh...');
 
-      const connectors = await storage.getConnectorsNeedingRefresh(24);
+      // Retry database query with exponential backoff for connection errors
+      let connectors: Awaited<ReturnType<typeof storage.getConnectorsNeedingRefresh>> = [];
+      let lastError: Error | null = null;
+      
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          connectors = await storage.getConnectorsNeedingRefresh(24);
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          const isConnectionError = lastError.message.includes('connection') || 
+                                    lastError.message.includes('08006') ||
+                                    lastError.message.includes('authentication');
+          
+          if (isConnectionError && attempt < 3) {
+            const delay = attempt * 5000; // 5s, 10s
+            console.log(`[TokenRefresh] Database connection failed, retrying in ${delay / 1000}s (attempt ${attempt}/3)`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+          } else {
+            throw lastError;
+          }
+        }
+      }
 
       if (connectors.length === 0) {
         console.log('No tokens need refreshing at this time');
