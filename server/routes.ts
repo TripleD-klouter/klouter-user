@@ -4083,10 +4083,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     batchId: string,
     requests: Array<{ requestId: string; scheduledFor: Date; tenantId: string; userId: string; criteria: any }>,
     tenantId: string,
-    userId: string
+    userId: string,
+    autoApproveAIPosts: boolean
   ): Promise<void> {
     try {
-      console.log(`[Batch Scheduling] Calling n8n webhook for batch ${batchId} with ${requests.length} requests`);
+      console.log(`[Batch Scheduling] Calling n8n webhook for batch ${batchId} with ${requests.length} requests (autoApprove: ${autoApproveAIPosts})`);
 
       const response = await fetch(webhookUrl, {
         method: 'POST',
@@ -4097,6 +4098,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           requestType: 'batch',
           batchId,
           totalRequests: requests.length,
+          autoApproveAIPosts,
           requests: requests.map(r => ({
             requestId: r.requestId,
             scheduledFor: r.scheduledFor,
@@ -4410,7 +4412,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           batchId,
           contentRequests,
           tenantId,
-          userId
+          userId,
+          tenant[0].autoApproveAIPosts ?? false
         ).catch(err => {
           console.error('[Batch Scheduling] Async webhook call failed:', err);
         });

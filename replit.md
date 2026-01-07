@@ -125,6 +125,7 @@ The platform uses N8N workflows for AI-powered content generation. There are two
   "requestType": "batch",
   "batchId": "uuid",
   "totalRequests": 15,
+  "autoApproveAIPosts": true,
   "requests": [
     {
       "requestId": "uuid-1",
