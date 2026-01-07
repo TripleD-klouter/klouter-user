@@ -2594,12 +2594,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { status } = req.query;
       
-      // Get current tenant
-      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
-      if (!user.length || !user[0].currentTenantId) {
+      // Use tenantId from auth middleware (already resolved, avoids extra query)
+      const tenantId = req.user?.tenantId;
+      if (!tenantId) {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
-      const tenantId = user[0].currentTenantId;
       
       // Build query with tenant isolation and optional status filter
       const whereConditions = status && typeof status === 'string'

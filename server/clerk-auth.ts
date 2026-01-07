@@ -20,6 +20,7 @@ declare global {
         username: string;
         email: string;
         tier: string;
+        tenantId?: string;
       };
     }
   }
@@ -88,7 +89,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
       await db.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
     }
     
-    // Set user context for subsequent middleware/routes
+    // Set user context for subsequent middleware/routes (include tenantId to avoid re-querying)
     req.user = {
       id: clerkUser.id,
       username: clerkUser.firstName && clerkUser.lastName 
@@ -96,6 +97,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
         : clerkUser.firstName || clerkUser.lastName || clerkUser.emailAddresses[0]?.emailAddress || '',
       email: clerkUser.emailAddresses[0]?.emailAddress || '',
       tier: 'basic', // Default tier for new users
+      tenantId: tenantId || undefined,
     };
 
     next();
