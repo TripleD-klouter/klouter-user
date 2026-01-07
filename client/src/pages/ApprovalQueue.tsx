@@ -86,6 +86,14 @@ const statusVariants = {
   rejected: { variant: "destructive" as const, label: "Rejected" },
 };
 
+interface ProfileInfo {
+  id: string;
+  profileName: string;
+  profileHandle: string | null;
+  avatarUrl: string | null;
+  platform?: string;
+}
+
 interface Approval {
   approval: {
     id: string;
@@ -97,6 +105,7 @@ interface Approval {
     batchId: string | null;
     createdAt: string;
     rejectionReason: string | null;
+    profileIds: string[] | null;
   };
   user: {
     id: string;
@@ -104,19 +113,15 @@ interface Approval {
     lastName: string | null;
     email: string;
   } | null;
-  profile: {
-    id: string;
-    profileName: string;
-    profileHandle: string | null;
-    avatarUrl: string | null;
-  } | null;
+  profile: ProfileInfo | null;
+  profiles: ProfileInfo[];
 }
 
 export default function ApprovalQueue() {
   const [selectedTab, setSelectedTab] = useState("all");
   const [editingApproval, setEditingApproval] = useState<Approval | null>(null);
   const [editedContent, setEditedContent] = useState("");
-  const [editedProfileId, setEditedProfileId] = useState<string>("");
+  const [editedProfileIds, setEditedProfileIds] = useState<string[]>([]);
   const [rejectingApproval, setRejectingApproval] = useState<Approval | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [viewingApproval, setViewingApproval] = useState<Approval | null>(null);
@@ -224,13 +229,13 @@ export default function ApprovalQueue() {
   });
 
   const editMutation = useMutation({
-    mutationFn: ({ approvalId, content, profileId }: { approvalId: string; content: string; profileId?: string }) =>
-      apiRequest('PATCH', `/api/post-approvals/${approvalId}`, { content, profileId }),
+    mutationFn: ({ approvalId, content, profileIds }: { approvalId: string; content: string; profileIds?: string[] }) =>
+      apiRequest('PATCH', `/api/post-approvals/${approvalId}`, { content, profileIds }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
       setEditingApproval(null);
       setEditedContent("");
-      setEditedProfileId("");
+      setEditedProfileIds([]);
       toast({
         title: "Approval updated",
         description: "The post content has been updated.",
@@ -295,7 +300,7 @@ export default function ApprovalQueue() {
     editMutation.mutate({
       approvalId: editingApproval.approval.id,
       content: editedContent,
-      profileId: editedProfileId || undefined,
+      profileIds: editedProfileIds.length > 0 ? editedProfileIds : undefined,
     });
   };
 
@@ -309,7 +314,17 @@ export default function ApprovalQueue() {
     setEditingApproval(approval);
     // Use parsed content for editing so user sees clean text
     setEditedContent(parseContentText(approval.approval.content));
-    setEditedProfileId(approval.profile?.id || "");
+    // Use profileIds array if available, otherwise fall back to single profile
+    const existingIds = approval.approval.profileIds || (approval.profile?.id ? [approval.profile.id] : []);
+    setEditedProfileIds(existingIds);
+  };
+
+  const handleProfileToggle = (profileId: string) => {
+    setEditedProfileIds(prev => 
+      prev.includes(profileId)
+        ? prev.filter(id => id !== profileId)
+        : [...prev, profileId]
+    );
   };
 
   const openRejectDialog = (approval: Approval) => {
@@ -318,7 +333,7 @@ export default function ApprovalQueue() {
   };
 
   const renderApprovalCard = (item: Approval) => {
-    const { approval, user, profile } = item;
+    const { approval, user, profile, profiles } = item;
     const platformKey = approval.platform as keyof typeof platformIcons;
     const platformData = platformIcons[platformKey] || platformIcons.linkedin;
     const PlatformIcon = platformData.Icon;
@@ -326,6 +341,12 @@ export default function ApprovalQueue() {
     
     // Parse the content to display properly formatted text
     const displayContent = parseContentText(approval.content);
+    
+    // Get profile names to display (use profiles array if available, otherwise single profile)
+    const displayProfiles = profiles && profiles.length > 0 ? profiles : (profile ? [profile] : []);
+    const profilesDisplay = displayProfiles.length > 0 
+      ? displayProfiles.map(p => p.profileName).join(", ")
+      : "No Profile Selected";
 
     return (
       <Card 
@@ -337,14 +358,33 @@ export default function ApprovalQueue() {
         <CardHeader className="pb-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <PlatformIcon className={`${platformData.color} flex-shrink-0`} size={20} />
+              <div className="flex -space-x-1 flex-shrink-0">
+                {displayProfiles.length > 0 ? (
+                  displayProfiles.slice(0, 3).map((p, idx) => {
+                    const pKey = (p.platform || approval.platform) as keyof typeof platformIcons;
+                    const pData = platformIcons[pKey] || platformIcons.linkedin;
+                    const PIco = pData.Icon;
+                    return <PIco key={idx} className={`${pData.color} bg-background rounded-full`} size={18} />;
+                  })
+                ) : (
+                  <PlatformIcon className={`${platformData.color}`} size={20} />
+                )}
+                {displayProfiles.length > 3 && (
+                  <span className="text-xs text-muted-foreground ml-1">+{displayProfiles.length - 3}</span>
+                )}
+              </div>
               <div className="min-w-0 flex-1">
                 <CardTitle className="text-sm font-medium truncate" data-testid={`text-profile-${approval.id}`}>
-                  {profile?.profileName || "Unknown Profile"}
+                  {profilesDisplay}
                 </CardTitle>
-                {profile?.profileHandle && (
+                {displayProfiles.length === 1 && displayProfiles[0]?.profileHandle && (
                   <CardDescription className="text-xs truncate">
-                    {profile.profileHandle}
+                    {displayProfiles[0].profileHandle}
+                  </CardDescription>
+                )}
+                {displayProfiles.length > 1 && (
+                  <CardDescription className="text-xs truncate">
+                    {displayProfiles.length} profiles selected
                   </CardDescription>
                 )}
               </div>
@@ -512,29 +552,39 @@ export default function ApprovalQueue() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="profile">Target Profile</Label>
-              <Select value={editedProfileId} onValueChange={setEditedProfileId}>
-                <SelectTrigger data-testid="select-profile-trigger">
-                  <SelectValue placeholder="Select a profile to post to" />
-                </SelectTrigger>
-                <SelectContent>
-                  {connectedProfiles.map((profile) => {
-                    const platformKey = profile.platform as keyof typeof platformIcons;
-                    const platformData = platformIcons[platformKey] || platformIcons.linkedin;
-                    const PlatformIcon = platformData.Icon;
-                    return (
-                      <SelectItem key={profile.id} value={profile.id} data-testid={`select-profile-${profile.id}`}>
-                        <div className="flex items-center gap-2">
-                          <PlatformIcon className={`h-4 w-4 ${platformData.color}`} />
-                          <span>{profile.accountName}</span>
-                        </div>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
+              <Label>Target Profiles</Label>
+              <p className="text-xs text-muted-foreground mb-2">Select one or more profiles to post to</p>
+              <div className="space-y-2 max-h-48 overflow-y-auto border rounded-md p-3">
+                {connectedProfiles.map((profile) => {
+                  const platformKey = profile.platform as keyof typeof platformIcons;
+                  const platformData = platformIcons[platformKey] || platformIcons.linkedin;
+                  const PlatformIcon = platformData.Icon;
+                  const isSelected = editedProfileIds.includes(profile.id);
+                  return (
+                    <div 
+                      key={profile.id} 
+                      className={`flex items-center gap-3 p-2 rounded-md cursor-pointer hover-elevate ${isSelected ? 'bg-primary/10 border border-primary/30' : 'border border-transparent'}`}
+                      onClick={() => handleProfileToggle(profile.id)}
+                      data-testid={`checkbox-profile-${profile.id}`}
+                    >
+                      <input 
+                        type="checkbox" 
+                        checked={isSelected}
+                        onChange={() => {}}
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-4 w-4 rounded border-gray-300"
+                      />
+                      <PlatformIcon className={`h-4 w-4 ${platformData.color} flex-shrink-0`} />
+                      <span className="text-sm">{profile.accountName}</span>
+                    </div>
+                  );
+                })}
+              </div>
               {connectedProfiles.length === 0 && (
                 <p className="text-xs text-muted-foreground">No connected profiles available.</p>
+              )}
+              {editedProfileIds.length > 0 && (
+                <p className="text-xs text-muted-foreground">{editedProfileIds.length} profile(s) selected</p>
               )}
             </div>
             <div className="space-y-2">
