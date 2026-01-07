@@ -2662,6 +2662,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/post-approvals/count - Lightweight pending count endpoint for sidebar
+  app.get("/api/post-approvals/count", authenticateClerk, async (req, res) => {
+    try {
+      const tenantId = req.user?.tenantId;
+      if (!tenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      
+      const countResult = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(postApprovals)
+        .where(and(
+          eq(postApprovals.tenantId, tenantId),
+          eq(postApprovals.approvalStatus, 'pending_approval')
+        ));
+      
+      res.json({ count: Number(countResult[0]?.count || 0) });
+    } catch (error) {
+      console.error("Error fetching pending approval count:", error);
+      res.status(500).json({ error: "Failed to fetch pending count" });
+    }
+  });
+
   // GET /api/post-approvals/:id - Get single approval
   app.get("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
     try {

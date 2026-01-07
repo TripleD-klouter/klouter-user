@@ -162,6 +162,7 @@ export default function ApprovalQueue() {
             (payload) => {
               console.log('Approval change received:', payload);
               queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
             }
           )
           .subscribe((status) => {
@@ -189,6 +190,7 @@ export default function ApprovalQueue() {
       apiRequest('PATCH', `/api/post-approvals/${approvalId}/approve`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
       toast({
         title: "Post approved",
         description: "The post has been approved and created successfully.",
@@ -208,6 +210,7 @@ export default function ApprovalQueue() {
       apiRequest('PATCH', `/api/post-approvals/${approvalId}/reject`, { reason }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
       setRejectingApproval(null);
       setRejectionReason("");
       toast({
@@ -251,6 +254,7 @@ export default function ApprovalQueue() {
       apiRequest('DELETE', `/api/post-approvals/${approvalId}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
       toast({
         title: "Approval deleted",
         description: "The approval has been removed.",

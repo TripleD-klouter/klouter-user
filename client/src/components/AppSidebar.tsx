@@ -74,6 +74,15 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
     enabled: !!user?.id,
   });
   
+  // Fetch pending approval count with long stale time to avoid constant refetching
+  const { data: approvalCountData } = useQuery<{ count: number }>({
+    queryKey: ['/api/post-approvals/count'],
+    enabled: !!user?.id,
+    staleTime: 5 * 60 * 1000, // 5 minutes - only refetch on mutation invalidation
+    refetchOnWindowFocus: false,
+  });
+  const pendingApprovalCount = approvalCountData?.count || 0;
+  
   // Calculate connected account counts by platform
   const connectedAccounts = {
     linkedin: 0,
@@ -124,6 +133,15 @@ export function AppSidebar({ currentPath = "/", tier }: AppSidebarProps) {
                     >
                       <item.icon />
                       <span>{item.title}</span>
+                      {item.title === "Approvals" && pendingApprovalCount > 0 && (
+                        <Badge 
+                          variant="default" 
+                          className="ml-auto"
+                          data-testid="badge-pending-approvals"
+                        >
+                          {pendingApprovalCount}
+                        </Badge>
+                      )}
                     </button>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
