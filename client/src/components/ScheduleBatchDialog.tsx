@@ -277,6 +277,7 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
                           >
                             <Checkbox 
                               checked={isSelected}
+                              onClick={(e) => e.stopPropagation()}
                               onCheckedChange={() => toggleProfile(profile.id)}
                               data-testid={`checkbox-profile-${profile.id}`}
                             />
