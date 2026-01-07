@@ -117,7 +117,7 @@ interface Approval {
 }
 
 export default function ApprovalQueue() {
-  const [selectedTab, setSelectedTab] = useState("all");
+  const [selectedTab, setSelectedTab] = useState("pending_approval");
   const [editingApproval, setEditingApproval] = useState<Approval | null>(null);
   const [editedContent, setEditedContent] = useState("");
   const [editedProfileIds, setEditedProfileIds] = useState<string[]>([]);
