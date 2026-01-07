@@ -511,7 +511,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const progressSchema = z.object({
         step: z.number().min(0).max(4),
-        data: z.record(z.any())
+        data: z.record(z.string(), z.any())
       });
 
       const { step, data } = progressSchema.parse(req.body);
@@ -905,7 +905,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: "Invalid request body", details: error.errors });
+        return res.status(400).json({ error: "Invalid request body", details: error.issues });
       }
       console.error("Error updating tenant settings:", error);
       res.status(500).json({ error: "Failed to update tenant settings" });
@@ -986,7 +986,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json(brandProfile);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: "Invalid request body", details: error.errors });
+        return res.status(400).json({ error: "Invalid request body", details: error.issues });
       }
       console.error("Error creating brand profile:", error);
       res.status(500).json({ error: "Failed to create brand profile" });
@@ -1037,7 +1037,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(updatedProfile);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: "Invalid request body", details: error.errors });
+        return res.status(400).json({ error: "Invalid request body", details: error.issues });
       }
       console.error("Error updating brand profile:", error);
       res.status(500).json({ error: "Failed to update brand profile" });
@@ -4029,7 +4029,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         title,
         message,
         metadata,
-        isRead: false,
       });
     } catch (error) {
       console.error('Error creating notification:', error);
@@ -4376,7 +4375,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const contentRequest = await storage.createContentRequest({
             tenantId,
             userId,
-            requestType: "scheduled",
+            requestType: "batch",
             postsCount: 1,
             batchId,
             criteriaJson: {

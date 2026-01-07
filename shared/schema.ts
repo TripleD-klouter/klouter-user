@@ -630,10 +630,12 @@ export const insertContentRequestSchema = createInsertSchema(contentRequests).pi
   postsCount: true,
   criteriaJson: true,
   externalServiceId: true,
+  batchId: true,
 }).extend({
   requestType: z.enum(["single", "batch"]).default("single"),
   postsCount: z.number().int().min(1).default(1),
   status: contentRequestStatusEnum.optional(),
+  batchId: z.string().uuid().optional(),
 });
 
 // AI generation request schemas
