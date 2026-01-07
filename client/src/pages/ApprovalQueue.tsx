@@ -8,11 +8,63 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import { format } from "date-fns";
+
+// Helper function to parse N8N content format (handles JSON with post_text field)
+function parseContentText(content: string): string {
+  if (!content) return "";
+  
+  try {
+    // Check if content looks like JSON
+    const trimmed = content.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('"')) {
+      let parsed = content;
+      
+      // Handle double-escaped JSON string
+      if (typeof parsed === 'string') {
+        let cleanStr = parsed.trim();
+        // Remove outer quotes if present
+        if (cleanStr.startsWith('"') && cleanStr.endsWith('"')) {
+          cleanStr = cleanStr.slice(1, -1);
+        }
+        // Unescape escaped quotes
+        cleanStr = cleanStr.replace(/\\"/g, '"');
+        cleanStr = cleanStr.replace(/\\n/g, '\n');
+        
+        try {
+          const obj = JSON.parse(cleanStr);
+          // Extract post_text or text field
+          if (obj.post_text) return obj.post_text;
+          if (obj.text) return obj.text;
+          if (obj.content) return obj.content;
+          // If it's an object but has no recognized field, stringify nicely
+          return JSON.stringify(obj, null, 2);
+        } catch {
+          // Try one more unescape level
+          cleanStr = cleanStr.replace(/\\\\/g, '\\');
+          try {
+            const obj = JSON.parse(cleanStr);
+            if (obj.post_text) return obj.post_text;
+            if (obj.text) return obj.text;
+            if (obj.content) return obj.content;
+            return JSON.stringify(obj, null, 2);
+          } catch {
+            // Return original content if all parsing fails
+            return content;
+          }
+        }
+      }
+    }
+    return content;
+  } catch {
+    return content;
+  }
+}
 
 const platformIcons = {
   linkedin: { Icon: Linkedin, color: "text-blue-600" },
@@ -61,6 +113,7 @@ export default function ApprovalQueue() {
   const [editedContent, setEditedContent] = useState("");
   const [rejectingApproval, setRejectingApproval] = useState<Approval | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
+  const [viewingApproval, setViewingApproval] = useState<Approval | null>(null);
   const { toast } = useToast();
 
   // Separate query for pending count (always unfiltered)
@@ -240,7 +293,8 @@ export default function ApprovalQueue() {
 
   const openEditDialog = (approval: Approval) => {
     setEditingApproval(approval);
-    setEditedContent(approval.approval.content);
+    // Use parsed content for editing so user sees clean text
+    setEditedContent(parseContentText(approval.approval.content));
   };
 
   const openRejectDialog = (approval: Approval) => {
@@ -254,9 +308,17 @@ export default function ApprovalQueue() {
     const platformData = platformIcons[platformKey] || platformIcons.linkedin;
     const PlatformIcon = platformData.Icon;
     const statusData = statusVariants[approval.approvalStatus as keyof typeof statusVariants] || statusVariants.pending_approval;
+    
+    // Parse the content to display properly formatted text
+    const displayContent = parseContentText(approval.content);
 
     return (
-      <Card key={approval.id} className="hover-elevate" data-testid={`card-approval-${approval.id}`}>
+      <Card 
+        key={approval.id} 
+        className="hover-elevate cursor-pointer" 
+        data-testid={`card-approval-${approval.id}`}
+        onClick={() => setViewingApproval(item)}
+      >
         <CardHeader className="pb-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -278,9 +340,9 @@ export default function ApprovalQueue() {
           </div>
         </CardHeader>
         <CardContent className="pb-3">
-          <p className="text-sm text-muted-foreground line-clamp-3" data-testid={`text-content-${approval.id}`}>
-            {approval.content.slice(0, 150)}
-            {approval.content.length > 150 && "..."}
+          <p className="text-sm text-muted-foreground line-clamp-3 whitespace-pre-wrap" data-testid={`text-content-${approval.id}`}>
+            {displayContent.slice(0, 200)}
+            {displayContent.length > 200 && "..."}
           </p>
           {approval.scheduledFor && (
             <div className="flex items-center gap-1 mt-2 text-xs text-muted-foreground">
@@ -301,12 +363,12 @@ export default function ApprovalQueue() {
             </div>
           )}
         </CardContent>
-        <CardFooter className="flex gap-2 flex-wrap">
+        <CardFooter className="flex gap-2 flex-wrap" onClick={(e) => e.stopPropagation()}>
           {approval.approvalStatus === 'pending_approval' && (
             <>
               <Button
                 size="sm"
-                onClick={() => handleApprove(approval.id)}
+                onClick={(e) => { e.stopPropagation(); handleApprove(approval.id); }}
                 disabled={approveMutation.isPending}
                 data-testid={`button-approve-${approval.id}`}
               >
@@ -316,7 +378,7 @@ export default function ApprovalQueue() {
               <Button
                 size="sm"
                 variant="destructive"
-                onClick={() => openRejectDialog(item)}
+                onClick={(e) => { e.stopPropagation(); openRejectDialog(item); }}
                 disabled={rejectMutation.isPending}
                 data-testid={`button-reject-${approval.id}`}
               >
@@ -326,7 +388,7 @@ export default function ApprovalQueue() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => openEditDialog(item)}
+                onClick={(e) => { e.stopPropagation(); openEditDialog(item); }}
                 disabled={editMutation.isPending}
                 data-testid={`button-edit-${approval.id}`}
               >
@@ -338,7 +400,7 @@ export default function ApprovalQueue() {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => handleDelete(approval.id)}
+            onClick={(e) => { e.stopPropagation(); handleDelete(approval.id); }}
             disabled={deleteMutation.isPending}
             className="ml-auto"
             data-testid={`button-delete-${approval.id}`}
@@ -489,6 +551,81 @@ export default function ApprovalQueue() {
               data-testid="button-confirm-reject"
             >
               {rejectMutation.isPending ? "Rejecting..." : "Reject Post"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!viewingApproval} onOpenChange={(open) => !open && setViewingApproval(null)}>
+        <DialogContent className="max-w-2xl max-h-[80vh]" data-testid="dialog-view">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              {viewingApproval && (() => {
+                const platformKey = viewingApproval.approval.platform as keyof typeof platformIcons;
+                const platformData = platformIcons[platformKey] || platformIcons.linkedin;
+                const PlatformIcon = platformData.Icon;
+                return <PlatformIcon className={platformData.color} size={20} />;
+              })()}
+              <DialogTitle>
+                {viewingApproval?.profile?.profileName || "Post Content"}
+              </DialogTitle>
+            </div>
+            <DialogDescription>
+              {viewingApproval?.approval.scheduledFor && (
+                <span className="flex items-center gap-1">
+                  <Clock size={14} />
+                  Scheduled for {format(new Date(viewingApproval.approval.scheduledFor), "MMM d, yyyy 'at' h:mm a")}
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <ScrollArea className="max-h-[50vh]">
+            <div className="py-4">
+              <p className="text-sm whitespace-pre-wrap leading-relaxed" data-testid="text-view-content">
+                {viewingApproval && parseContentText(viewingApproval.approval.content)}
+              </p>
+            </div>
+          </ScrollArea>
+          <DialogFooter className="flex gap-2 flex-wrap sm:flex-nowrap">
+            {viewingApproval?.approval.approvalStatus === 'pending_approval' && (
+              <>
+                <Button
+                  onClick={() => {
+                    handleApprove(viewingApproval.approval.id);
+                    setViewingApproval(null);
+                  }}
+                  disabled={approveMutation.isPending}
+                  data-testid="button-view-approve"
+                >
+                  <CheckCircle size={14} className="mr-1" />
+                  Approve
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    setViewingApproval(null);
+                    if (viewingApproval) openRejectDialog(viewingApproval);
+                  }}
+                  data-testid="button-view-reject"
+                >
+                  <XCircle size={14} className="mr-1" />
+                  Reject
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setViewingApproval(null);
+                    if (viewingApproval) openEditDialog(viewingApproval);
+                  }}
+                  data-testid="button-view-edit"
+                >
+                  <Edit size={14} className="mr-1" />
+                  Edit
+                </Button>
+              </>
+            )}
+            <Button variant="ghost" onClick={() => setViewingApproval(null)} data-testid="button-close-view">
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>
