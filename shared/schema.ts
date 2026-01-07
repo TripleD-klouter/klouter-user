@@ -370,7 +370,8 @@ export const postApprovals = pgTable("post_approvals", {
   mediaUrls: text("media_urls").array(), // URLs from object storage
   
   // Targeting
-  profileId: uuid("profile_id").references(() => socialProfiles.id, { onDelete: "cascade" }),
+  profileId: uuid("profile_id").references(() => socialProfiles.id, { onDelete: "cascade" }), // Single profile (legacy)
+  profileIds: uuid("profile_ids").array(), // Multiple profiles for cross-posting
   platform: text("platform"), // linkedin, twitter, instagram, facebook
   
   // Scheduling
@@ -663,12 +664,14 @@ export const insertPostApprovalSchema = createInsertSchema(postApprovals).pick({
   content: true,
   mediaUrls: true,
   profileId: true,
+  profileIds: true,
   platform: true,
   scheduledFor: true,
   contentRequestId: true,
   batchId: true,
 }).extend({
   approvalStatus: approvalStatusEnum.optional(),
+  profileIds: z.array(z.string().uuid()).optional(),
 });
 
 export const insertNotificationSchema = createInsertSchema(notifications).pick({
