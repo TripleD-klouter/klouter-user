@@ -132,19 +132,14 @@ export default function ApprovalQueue() {
   });
   const connectedProfiles = accountsData?.accounts?.filter(p => p.isConnected) || [];
 
-  // Separate query for pending count (always unfiltered)
-  const { data: pendingData } = useQuery<{ approvals: Approval[] }>({
-    queryKey: ['/api/post-approvals?status=pending_approval'],
-  });
-
-  const { data: approvalsData, isLoading } = useQuery<{ approvals: Approval[] }>({
+  const { data: approvalsData, isLoading } = useQuery<{ approvals: Approval[]; pendingCount: number }>({
     queryKey: selectedTab !== 'all' 
       ? [`/api/post-approvals?status=${selectedTab}`]
       : ['/api/post-approvals'],
   });
 
   const approvals = approvalsData?.approvals || [];
-  const pendingCount = pendingData?.approvals?.length || 0;
+  const pendingCount = approvalsData?.pendingCount || 0;
 
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;

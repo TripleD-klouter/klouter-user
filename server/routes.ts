@@ -2641,7 +2641,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         profiles: (a.approval.profileIds || []).map(id => profilesMap[id]).filter(Boolean),
       }));
       
-      res.json({ approvals });
+      // Get pending count efficiently (only if not already filtered by status)
+      let pendingCount = 0;
+      if (status === 'pending_approval') {
+        pendingCount = approvals.length;
+      } else {
+        const countResult = await db
+          .select({ count: sql<number>`count(*)` })
+          .from(postApprovals)
+          .where(and(
+            eq(postApprovals.tenantId, tenantId),
+            eq(postApprovals.approvalStatus, 'pending_approval')
+          ));
+        pendingCount = Number(countResult[0]?.count || 0);
+      }
+      
+      res.json({ approvals, pendingCount });
     } catch (error) {
       console.error("Error fetching post approvals:", error);
       res.status(500).json({ error: "Failed to fetch post approvals" });
