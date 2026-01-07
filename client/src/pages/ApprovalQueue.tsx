@@ -126,9 +126,10 @@ export default function ApprovalQueue() {
   const [viewingApproval, setViewingApproval] = useState<Approval | null>(null);
   const { toast } = useToast();
 
-  // Fetch connected profiles for profile selection
+  // Fetch connected profiles only when edit dialog is open (lazy load)
   const { data: accountsData } = useQuery<{ accounts: SocialProfile[] }>({
     queryKey: ['/api/social/accounts'],
+    enabled: !!editingApproval, // Only fetch when edit dialog is open
   });
   const connectedProfiles = accountsData?.accounts?.filter(p => p.isConnected) || [];
 
@@ -141,46 +142,47 @@ export default function ApprovalQueue() {
   const approvals = approvalsData?.approvals || [];
   const pendingCount = approvalsData?.pendingCount || 0;
 
+  // Defer real-time subscription to not block initial render
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let timeoutId: ReturnType<typeof setTimeout>;
 
-    try {
-      channel = supabase
-        .channel('post_approvals_changes')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'post_approvals',
-          },
-          (payload) => {
-            console.log('Approval change received:', payload);
-            queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-          }
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            console.log('Successfully subscribed to post_approvals changes');
-          } else if (status === 'CHANNEL_ERROR') {
-            console.error('Error subscribing to post_approvals channel');
-            toast({
-              variant: "destructive",
-              title: "Real-time subscription error",
-              description: "Unable to connect to real-time updates. Data will refresh on page reload.",
-            });
-          }
-        });
-    } catch (error) {
-      console.error('Supabase subscription error:', error);
-    }
+    // Delay subscription setup to prioritize initial data load
+    timeoutId = setTimeout(() => {
+      try {
+        channel = supabase
+          .channel('post_approvals_changes')
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'post_approvals',
+            },
+            (payload) => {
+              console.log('Approval change received:', payload);
+              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+            }
+          )
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              console.log('Successfully subscribed to post_approvals changes');
+            } else if (status === 'CHANNEL_ERROR') {
+              console.error('Error subscribing to post_approvals channel');
+            }
+          });
+      } catch (error) {
+        console.error('Supabase subscription error:', error);
+      }
+    }, 2000); // 2 second delay
 
     return () => {
+      clearTimeout(timeoutId);
       if (channel) {
         supabase.removeChannel(channel);
       }
     };
-  }, [toast]);
+  }, []);
 
   const approveMutation = useMutation({
     mutationFn: (approvalId: string) =>
