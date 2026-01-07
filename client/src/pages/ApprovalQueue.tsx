@@ -10,7 +10,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye, Users } from "lucide-react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
@@ -570,9 +569,9 @@ export default function ApprovalQueue() {
                       <input 
                         type="checkbox" 
                         checked={isSelected}
-                        onChange={() => {}}
+                        onChange={(e) => { e.stopPropagation(); handleProfileToggle(profile.id); }}
                         onClick={(e) => e.stopPropagation()}
-                        className="h-4 w-4 rounded border-gray-300"
+                        className="h-4 w-4 rounded border-gray-300 cursor-pointer"
                       />
                       <PlatformIcon className={`h-4 w-4 ${platformData.color} flex-shrink-0`} />
                       <span className="text-sm">{profile.accountName}</span>
