@@ -1728,7 +1728,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       // Fetch shared profiles from NEW connector/profile architecture
       const sharedProfiles = await db.select({
-        id: tenantSocialProfiles.id,
+        id: socialProfiles.id, // Use socialProfiles.id for foreign key compatibility
         platform: socialProfiles.platform,
         profileName: socialProfiles.profileName,
         profileId: socialProfiles.profileId,
