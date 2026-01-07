@@ -2609,7 +2609,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           )
         : eq(postApprovals.tenantId, tenantId);
       
-      const approvals = await db
+      const rawApprovals = await db
         .select({
           approval: postApprovals,
           user: users,
@@ -2620,6 +2620,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .leftJoin(socialProfiles, eq(postApprovals.profileId, socialProfiles.id))
         .where(whereConditions)
         .orderBy(sql`${postApprovals.createdAt} DESC`);
+      
+      // Fetch all profiles for profileIds arrays
+      const allProfileIds = rawApprovals
+        .flatMap(a => a.approval.profileIds || [])
+        .filter((id, idx, arr) => arr.indexOf(id) === idx);
+      
+      let profilesMap: Record<string, typeof socialProfiles.$inferSelect> = {};
+      if (allProfileIds.length > 0) {
+        const profiles = await db
+          .select()
+          .from(socialProfiles)
+          .where(sql`${socialProfiles.id} = ANY(ARRAY[${sql.join(allProfileIds.map(id => sql`${id}::uuid`), sql`, `)}])`);
+        profilesMap = Object.fromEntries(profiles.map(p => [p.id, p]));
+      }
+      
+      // Enrich approvals with profiles array
+      const approvals = rawApprovals.map(a => ({
+        ...a,
+        profiles: (a.approval.profileIds || []).map(id => profilesMap[id]).filter(Boolean),
+      }));
       
       res.json({ approvals });
     } catch (error) {
@@ -2794,7 +2814,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
     try {
       const { id } = req.params;
-      const { content, mediaUrls, scheduledFor, profileId } = req.body;
+      const { content, mediaUrls, scheduledFor, profileId, profileIds } = req.body;
       
       // Get current tenant
       const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
@@ -2830,7 +2850,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (scheduledFor !== undefined) {
         updates.scheduledFor = scheduledFor ? new Date(scheduledFor) : null;
       }
-      if (profileId !== undefined) updates.profileId = profileId;
+      // Support both single profileId (legacy) and profileIds array
+      if (profileIds !== undefined && Array.isArray(profileIds)) {
+        updates.profileIds = profileIds;
+        // Also set first profile as primary for display
+        updates.profileId = profileIds.length > 0 ? profileIds[0] : null;
+      } else if (profileId !== undefined) {
+        updates.profileId = profileId;
+        updates.profileIds = profileId ? [profileId] : [];
+      }
       
       // Update approval
       const updatedApproval = await db
