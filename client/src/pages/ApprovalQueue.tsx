@@ -23,40 +23,37 @@ function parseContentText(content: string): string {
     // Check if content looks like JSON
     const trimmed = content.trim();
     if (trimmed.startsWith('{') || trimmed.startsWith('"')) {
-      let parsed = content;
-      
-      // Handle double-escaped JSON string
-      if (typeof parsed === 'string') {
-        let cleanStr = parsed.trim();
+      // Try to parse the JSON directly first
+      try {
+        const obj = JSON.parse(trimmed);
+        // Extract post_text or text field and convert \n to actual newlines
+        let text = obj.post_text || obj.text || obj.content || "";
+        if (typeof text === 'string') {
+          // Handle literal \n characters that weren't converted
+          text = text.replace(/\\n/g, '\n');
+        }
+        return text || JSON.stringify(obj, null, 2);
+      } catch {
+        // Handle double-escaped JSON string (e.g., from N8N)
+        let cleanStr = trimmed;
         // Remove outer quotes if present
         if (cleanStr.startsWith('"') && cleanStr.endsWith('"')) {
           cleanStr = cleanStr.slice(1, -1);
         }
-        // Unescape escaped quotes
+        // Unescape escaped quotes and backslashes
         cleanStr = cleanStr.replace(/\\"/g, '"');
-        cleanStr = cleanStr.replace(/\\n/g, '\n');
+        cleanStr = cleanStr.replace(/\\\\/g, '\\');
         
         try {
           const obj = JSON.parse(cleanStr);
-          // Extract post_text or text field
-          if (obj.post_text) return obj.post_text;
-          if (obj.text) return obj.text;
-          if (obj.content) return obj.content;
-          // If it's an object but has no recognized field, stringify nicely
-          return JSON.stringify(obj, null, 2);
-        } catch {
-          // Try one more unescape level
-          cleanStr = cleanStr.replace(/\\\\/g, '\\');
-          try {
-            const obj = JSON.parse(cleanStr);
-            if (obj.post_text) return obj.post_text;
-            if (obj.text) return obj.text;
-            if (obj.content) return obj.content;
-            return JSON.stringify(obj, null, 2);
-          } catch {
-            // Return original content if all parsing fails
-            return content;
+          let text = obj.post_text || obj.text || obj.content || "";
+          if (typeof text === 'string') {
+            text = text.replace(/\\n/g, '\n');
           }
+          return text || JSON.stringify(obj, null, 2);
+        } catch {
+          // Return original content if all parsing fails
+          return content;
         }
       }
     }
