@@ -4,7 +4,8 @@
 klouter.ai is a comprehensive social media management platform designed to help businesses manage social media accounts across LinkedIn, X (Twitter), Instagram, and Facebook from a single interface. It provides advanced scheduling, analytics, team collaboration, and billing management. The platform aims to enhance user engagement and provide actionable insights for businesses through efficient social media presence management, content optimization, and performance tracking.
 
 ## User Preferences
-Preferred communication style: Simple, everyday language.
+- Preferred communication style: Simple, everyday language.
+- Database: Always use Supabase (external) - never use Replit's internal PostgreSQL database.
 
 ## System Architecture
 
@@ -50,9 +51,8 @@ Preferred communication style: Simple, everyday language.
 - **Stripe via Replit Connector**: Subscription billing, automatic data synchronization, and webhook handling.
 
 ### Database & Storage
-- **Neon Database**: Managed PostgreSQL hosting.
+- **Supabase**: PostgreSQL database hosting and real-time features for notifications.
 - **Drizzle ORM**: Type-safe database operations.
-- **Supabase**: Real-time features for notifications.
 
 ### Social Media APIs
 - **LinkedIn API**: Content publishing and profile management.
