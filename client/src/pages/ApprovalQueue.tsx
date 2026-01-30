@@ -178,6 +178,7 @@ export default function ApprovalQueue() {
 
   const approvals = approvalsData?.approvals || [];
   const pendingCount = approvalsData?.pendingCount || 0;
+  const pendingApprovals = approvals.filter(a => a.approval.approvalStatus === 'pending_approval');
 
   // Defer real-time subscription to not block initial render
   useEffect(() => {
@@ -331,6 +332,37 @@ export default function ApprovalQueue() {
       });
     },
   });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (approvalIds: string[]) => {
+      const results = await Promise.all(
+        approvalIds.map(id => apiRequest('DELETE', `/api/post-approvals/${id}`))
+      );
+      return results;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
+      const deletedCount = selectedApprovalIds.length;
+      setSelectedApprovalIds([]);
+      toast({
+        title: "Posts deleted",
+        description: `Deleted ${deletedCount} post(s).`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Bulk delete failed",
+        description: error.message || "Failed to delete posts.",
+      });
+    },
+  });
+
+  const handleBulkDelete = () => {
+    if (selectedApprovalIds.length === 0) return;
+    bulkDeleteMutation.mutate(selectedApprovalIds);
+  };
 
   const handleBulkProfileUpdate = () => {
     if (selectedApprovalIds.length === 0 || bulkProfileIds.length === 0) {
@@ -633,39 +665,67 @@ export default function ApprovalQueue() {
             <TabsTrigger value="rejected" data-testid="tab-rejected">Rejected</TabsTrigger>
           </TabsList>
           
-          {/* Bulk action bar */}
+          {/* Select All row - always visible when there are pending approvals */}
+          {pendingApprovals.length > 0 && (
+            <div className="flex items-center gap-3 mt-4 p-3 bg-muted/50 rounded-md border">
+              <input
+                type="checkbox"
+                checked={selectedApprovalIds.length > 0 && selectedApprovalIds.length === pendingApprovals.length}
+                onChange={() => {
+                  if (selectedApprovalIds.length === pendingApprovals.length) {
+                    setSelectedApprovalIds([]);
+                  } else {
+                    setSelectedApprovalIds(pendingApprovals.map(a => a.approval.id));
+                  }
+                }}
+                className="h-4 w-4 rounded border-gray-300 cursor-pointer"
+                data-testid="checkbox-select-all"
+              />
+              <span className="text-sm">
+                {selectedApprovalIds.length === 0 
+                  ? `Select all ${pendingApprovals.length} pending posts`
+                  : selectedApprovalIds.length === pendingApprovals.length
+                    ? `All ${pendingApprovals.length} pending posts selected`
+                    : `${selectedApprovalIds.length} of ${pendingApprovals.length} selected`
+                }
+              </span>
+            </div>
+          )}
+          
+          {/* Bulk action bar - shows when items are selected */}
           {selectedApprovalIds.length > 0 && (
-            <div className="flex items-center gap-3 mt-4 p-3 bg-primary/10 rounded-md border border-primary/20">
+            <div className="flex items-center gap-3 mt-2 p-3 bg-primary/10 rounded-md border border-primary/20">
               <span className="text-sm font-medium">{selectedApprovalIds.length} selected</span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={openBulkProfileDialog}
-                data-testid="button-bulk-assign-profiles"
-              >
-                <Users className="h-4 w-4 mr-1" />
-                Assign Profiles
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={openBulkProfileDialog}
+                  data-testid="button-bulk-assign-profiles"
+                >
+                  <Users className="h-4 w-4 mr-1" />
+                  Assign Profiles
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={handleBulkDelete}
+                  disabled={bulkDeleteMutation.isPending}
+                  data-testid="button-bulk-delete"
+                >
+                  <Trash2 className="h-4 w-4 mr-1" />
+                  {bulkDeleteMutation.isPending ? "Deleting..." : "Delete Selected"}
+                </Button>
+              </div>
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={() => setSelectedApprovalIds([])}
+                className="ml-auto"
                 data-testid="button-clear-selection"
               >
                 Clear Selection
               </Button>
-              <div className="ml-auto">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={selectAllPending}
-                  data-testid="button-select-all"
-                >
-                  {selectedApprovalIds.length === approvals.filter(a => a.approval.approvalStatus === 'pending_approval').length 
-                    ? "Deselect All" 
-                    : "Select All Pending"}
-                </Button>
-              </div>
             </div>
           )}
           
