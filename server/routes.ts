@@ -4301,6 +4301,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
 
+      // Fetch brand profile for the tenant
+      const brandProfileResult = await db.select().from(brandProfiles).where(eq(brandProfiles.tenantId, tenantId)).limit(1);
+      const brandProfile = brandProfileResult[0] || null;
+
       // Create content request record
       const contentRequest = await storage.createContentRequest({
         tenantId,
@@ -4308,10 +4312,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         requestType: "single",
         postsCount: 1,
         criteriaJson: {
-          topics: topics || [],
-          tone: tone || "professional",
-          targetAudience: targetAudience || "",
-          additionalContext: additionalContext || "",
+          topics: topics || brandProfile?.topics || [],
+          tone: tone || brandProfile?.toneTraits?.[0] || "professional",
+          targetAudience: targetAudience || brandProfile?.targetAudience || "",
+          additionalContext: additionalContext || brandProfile?.additionalContext || "",
+          // Full brand profile context for AI
+          brandProfile: brandProfile ? {
+            brandVoiceSummary: brandProfile.brandVoiceSummary,
+            toneTraits: brandProfile.toneTraits,
+            brandKeywords: brandProfile.brandKeywords,
+            brandExamples: brandProfile.brandExamples,
+            industries: brandProfile.industries,
+            topics: brandProfile.topics,
+            targetAudience: brandProfile.targetAudience,
+            communicationGoals: brandProfile.communicationGoals,
+            additionalContext: brandProfile.additionalContext,
+            websiteUrl: brandProfile.websiteUrl,
+          } : null,
           userContext: {
             companyName: tenant[0].name,
             industry: tenant[0].industry,
@@ -4388,6 +4405,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
 
+      // Fetch brand profile for the tenant
+      const brandProfileResult = await db.select().from(brandProfiles).where(eq(brandProfiles.tenantId, tenantId)).limit(1);
+      const brandProfile = brandProfileResult[0] || null;
+
       // Create content request record
       const contentRequest = await storage.createContentRequest({
         tenantId,
@@ -4396,10 +4417,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         postsCount,
         criteriaJson: {
           timeframe: timeframe || "week",
-          topics: topics || [],
-          tone: tone || "professional",
-          targetAudience: targetAudience || "",
-          additionalContext: additionalContext || "",
+          topics: topics || brandProfile?.topics || [],
+          tone: tone || brandProfile?.toneTraits?.[0] || "professional",
+          targetAudience: targetAudience || brandProfile?.targetAudience || "",
+          additionalContext: additionalContext || brandProfile?.additionalContext || "",
+          // Full brand profile context for AI
+          brandProfile: brandProfile ? {
+            brandVoiceSummary: brandProfile.brandVoiceSummary,
+            toneTraits: brandProfile.toneTraits,
+            brandKeywords: brandProfile.brandKeywords,
+            brandExamples: brandProfile.brandExamples,
+            industries: brandProfile.industries,
+            topics: brandProfile.topics,
+            targetAudience: brandProfile.targetAudience,
+            communicationGoals: brandProfile.communicationGoals,
+            additionalContext: brandProfile.additionalContext,
+            websiteUrl: brandProfile.websiteUrl,
+          } : null,
           userContext: {
             companyName: tenant[0].name,
             industry: tenant[0].industry,
@@ -4476,6 +4510,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
 
+      // Fetch brand profile for the tenant
+      const brandProfileResult = await db.select().from(brandProfiles).where(eq(brandProfiles.tenantId, tenantId)).limit(1);
+      const brandProfile = brandProfileResult[0] || null;
+
       // Generate unique batchId using crypto.randomUUID()
       const batchId = crypto.randomUUID();
 
@@ -4501,10 +4539,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
             criteriaJson: {
               scheduledFor: scheduledDate.toISOString(),
               profileIds,
-              topics: [],
-              tone: "professional",
-              targetAudience: "",
-              additionalContext: "",
+              // Use brand profile data if available, fallback to defaults
+              topics: brandProfile?.topics || [],
+              tone: brandProfile?.toneTraits?.[0] || "professional",
+              targetAudience: brandProfile?.targetAudience || "",
+              additionalContext: brandProfile?.additionalContext || "",
+              // Full brand profile context for AI
+              brandProfile: brandProfile ? {
+                brandVoiceSummary: brandProfile.brandVoiceSummary,
+                toneTraits: brandProfile.toneTraits,
+                brandKeywords: brandProfile.brandKeywords,
+                brandExamples: brandProfile.brandExamples,
+                industries: brandProfile.industries,
+                topics: brandProfile.topics,
+                targetAudience: brandProfile.targetAudience,
+                communicationGoals: brandProfile.communicationGoals,
+                additionalContext: brandProfile.additionalContext,
+                websiteUrl: brandProfile.websiteUrl,
+              } : null,
               userContext: {
                 companyName: tenant[0].name,
                 industry: tenant[0].industry,

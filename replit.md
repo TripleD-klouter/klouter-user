@@ -90,6 +90,18 @@ The platform uses N8N workflows for AI-powered content generation. There are two
     "tone": "professional",
     "targetAudience": "description",
     "additionalContext": "optional context",
+    "brandProfile": {
+      "brandVoiceSummary": "Brief summary of brand voice",
+      "toneTraits": ["authoritative", "playful", "professional"],
+      "brandKeywords": ["innovation", "quality"],
+      "brandExamples": ["Example phrase 1", "Example phrase 2"],
+      "industries": ["SaaS", "Technology"],
+      "topics": ["AI", "automation"],
+      "targetAudience": "B2B decision makers",
+      "communicationGoals": ["awareness", "leads"],
+      "additionalContext": "Additional brand context",
+      "websiteUrl": "https://example.com"
+    },
     "userContext": {
       "companyName": "Company",
       "industry": "Technology",
@@ -99,6 +111,8 @@ The platform uses N8N workflows for AI-powered content generation. There are two
   }
 }
 ```
+
+**Note**: The `brandProfile` object is automatically populated from the tenant's Brand Profile settings. If no brand profile exists, `brandProfile` will be `null`. N8N workflows should use this data to generate contextually relevant content.
 
 **Flow**:
 1. Frontend calls `/api/ai/generate-post`
@@ -138,6 +152,18 @@ The platform uses N8N workflows for AI-powered content generation. There are two
         "tone": "professional",
         "targetAudience": "",
         "additionalContext": "",
+        "brandProfile": {
+          "brandVoiceSummary": "Brief summary of brand voice",
+          "toneTraits": ["authoritative", "playful", "professional"],
+          "brandKeywords": ["innovation", "quality"],
+          "brandExamples": ["Example phrase 1", "Example phrase 2"],
+          "industries": ["SaaS", "Technology"],
+          "topics": ["AI", "automation"],
+          "targetAudience": "B2B decision makers",
+          "communicationGoals": ["awareness", "leads"],
+          "additionalContext": "Additional brand context",
+          "websiteUrl": "https://example.com"
+        },
         "userContext": {
           "companyName": "Company",
           "industry": "Technology",
@@ -154,6 +180,8 @@ The platform uses N8N workflows for AI-powered content generation. There are two
   ]
 }
 ```
+
+**Note**: The `brandProfile` object is automatically populated from the tenant's Brand Profile settings. If no brand profile exists, `brandProfile` will be `null`. N8N workflows should use this data to generate contextually relevant content.
 
 **Flow**:
 1. Frontend calls `/api/posts/schedule-batch` with `{ dates: [...], postsPerDate: n }`
