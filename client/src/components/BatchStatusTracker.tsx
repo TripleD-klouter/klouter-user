@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/lib/supabase";
-import { queryClient } from "@/lib/queryClient";
-import { Calendar, CheckCircle2, Clock, XCircle, Loader2 } from "lucide-react";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { Calendar, CheckCircle2, Clock, XCircle, Loader2, AlertTriangle, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { useToast } from "@/hooks/use-toast";
 
 type ContentRequest = {
   id: string;
@@ -30,6 +32,7 @@ type BatchStatus = {
 
 export function BatchStatusTracker() {
   const [activeBatches, setActiveBatches] = useState<BatchStatus[]>([]);
+  const { toast } = useToast();
 
   const { data: tenantData } = useQuery<{ tenant: { id: string } }>({
     queryKey: ['/api/tenants/current'],
@@ -37,6 +40,38 @@ export function BatchStatusTracker() {
 
   const { data: requestsData } = useQuery<{ contentRequests: ContentRequest[] }>({
     queryKey: ['/api/content-requests'],
+  });
+
+  // Mutation to check for stale requests
+  const checkStaleMutation = useMutation({
+    mutationFn: async () => {
+      return await apiRequest('POST', '/api/ai/check-stale-requests');
+    },
+    onSuccess: async (response) => {
+      const data = await response.json();
+      if (data.markedAsFailed > 0) {
+        toast({
+          title: "Failed requests detected",
+          description: `${data.markedAsFailed} stale request(s) were marked as failed.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "All clear",
+          description: "No stale requests found.",
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ['/api/content-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/notifications'] });
+    },
+    onError: (error) => {
+      console.error('Error checking stale requests:', error);
+      toast({
+        title: "Error",
+        description: "Failed to check for stale requests.",
+        variant: "destructive",
+      });
+    },
   });
 
   useEffect(() => {
@@ -72,7 +107,8 @@ export function BatchStatusTracker() {
           requests: reqs,
         };
       })
-      .filter(batch => batch.pending > 0 || batch.processing > 0)
+      // Show batches that are active (pending/processing) OR have failures
+      .filter(batch => batch.pending > 0 || batch.processing > 0 || batch.failed > 0)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 5);
 
@@ -104,16 +140,26 @@ export function BatchStatusTracker() {
     };
   }, [tenantData?.tenant?.id]);
 
+  // Check for potentially stale batches (older than 10 minutes with pending/processing status)
+  const hasStaleRequests = (batch: BatchStatus) => {
+    const createdAt = new Date(batch.createdAt);
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    return createdAt < tenMinutesAgo && (batch.pending > 0 || batch.processing > 0);
+  };
+
   if (activeBatches.length === 0) {
     return null;
   }
 
   const getStatusIcon = (batch: BatchStatus) => {
-    if (batch.processing > 0) {
-      return <Loader2 className="h-4 w-4 animate-spin text-primary" />;
-    }
     if (batch.failed > 0) {
       return <XCircle className="h-4 w-4 text-destructive" />;
+    }
+    if (hasStaleRequests(batch)) {
+      return <AlertTriangle className="h-4 w-4 text-yellow-500" />;
+    }
+    if (batch.processing > 0) {
+      return <Loader2 className="h-4 w-4 animate-spin text-primary" />;
     }
     if (batch.completed === batch.total) {
       return <CheckCircle2 className="h-4 w-4 text-green-600" />;
@@ -122,23 +168,47 @@ export function BatchStatusTracker() {
   };
 
   const getStatusText = (batch: BatchStatus) => {
+    if (batch.failed > 0) {
+      return `${batch.failed} request${batch.failed > 1 ? 's' : ''} failed`;
+    }
+    if (hasStaleRequests(batch)) {
+      return "May have stalled - check N8N workflow";
+    }
     if (batch.processing > 0) {
       return `Processing ${batch.processing} of ${batch.total}`;
     }
     if (batch.completed === batch.total) {
       return "Completed";
     }
-    if (batch.failed > 0) {
-      return `${batch.failed} failed`;
-    }
     return `${batch.pending} pending`;
   };
 
+  // Check if any batch has stale requests
+  const hasStale = activeBatches.some(batch => hasStaleRequests(batch));
+
   return (
     <Card className="p-4" data-testid="card-batch-status">
-      <div className="flex items-center gap-2 mb-3">
-        <Calendar className="h-5 w-5" />
-        <h3 className="font-semibold">Active Batches</h3>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <Calendar className="h-5 w-5" />
+          <h3 className="font-semibold">Active Batches</h3>
+        </div>
+        {hasStale && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => checkStaleMutation.mutate()}
+            disabled={checkStaleMutation.isPending}
+            data-testid="button-check-stale"
+          >
+            {checkStaleMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin mr-1" />
+            ) : (
+              <RefreshCw className="h-4 w-4 mr-1" />
+            )}
+            Check issues
+          </Button>
+        )}
       </div>
       
       <ScrollArea className="max-h-[300px]">
@@ -171,7 +241,17 @@ export function BatchStatusTracker() {
 
                 <Progress value={progress} className="h-2" />
 
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex items-center gap-2 flex-wrap text-xs">
+                  {hasStaleRequests(batch) && (
+                    <Badge variant="outline" className="text-xs text-yellow-600 border-yellow-500 dark:text-yellow-400">
+                      Possibly stalled
+                    </Badge>
+                  )}
+                  {batch.failed > 0 && (
+                    <Badge variant="destructive" className="text-xs">
+                      {batch.failed} failed
+                    </Badge>
+                  )}
                   {batch.processing > 0 && (
                     <Badge variant="default" className="text-xs">
                       {batch.processing} processing
@@ -180,11 +260,6 @@ export function BatchStatusTracker() {
                   {batch.pending > 0 && (
                     <Badge variant="secondary" className="text-xs">
                       {batch.pending} pending
-                    </Badge>
-                  )}
-                  {batch.failed > 0 && (
-                    <Badge variant="destructive" className="text-xs">
-                      {batch.failed} failed
                     </Badge>
                   )}
                   {batch.completed > 0 && (

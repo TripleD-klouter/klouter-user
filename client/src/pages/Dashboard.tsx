@@ -1,15 +1,10 @@
 import { DashboardStats } from "@/components/DashboardStats";
+import { BatchStatusTracker } from "@/components/BatchStatusTracker";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@clerk/clerk-react";
 
 export default function Dashboard() {
   const { user } = useUser();
-  
-  // Fetch user profile to test authenticated API calls
-  const { data: userProfile, isLoading: profileLoading, error } = useQuery<{ user: { email: string } }, Error>({
-    queryKey: ['/api/user/profile'],
-    enabled: !!user?.id,
-  });
   
   // REAL dashboard data instead of mocks
   const { data: dashboardData, isLoading: statsLoading } = useQuery({
@@ -17,10 +12,8 @@ export default function Dashboard() {
     enabled: !!user?.id,
   });
   
-  const hasError = !!error;
-  
-  // FIXED: Use real data or provide clean empty state (no mock data)
-  const stats = dashboardData || {
+  // Use real data or provide clean empty state (no mock data)
+  const stats = (dashboardData as any) || {
     totalAccounts: 0,
     scheduledPosts: 0,
     totalEngagement: 0,
@@ -36,35 +29,20 @@ export default function Dashboard() {
         <p className="text-muted-foreground">
           Welcome back{user?.emailAddresses[0]?.emailAddress ? `, ${user.emailAddresses[0].emailAddress}` : ''}! Here's your social media overview.
         </p>
-        
-        {/* Test authenticated API call */}
-        {profileLoading && (
-          <div className="mt-4 p-4 bg-muted rounded-lg">
-            <p className="text-sm text-muted-foreground">Loading user profile...</p>
-          </div>
-        )}
-        
-        {hasError && (
-          <div className="mt-4 p-4 bg-destructive/10 border border-destructive/20 rounded-lg">
-            <p className="text-sm text-destructive">Auth Test: Failed to load profile</p>
-          </div>
-        )}
-        
-        {userProfile && (
-          <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
-            <p className="text-sm text-green-700 dark:text-green-300">
-              ✅ Authentication working! Profile loaded for user: {userProfile.user.email || 'User authenticated'}
-            </p>
-          </div>
-        )}
-        
-        {statsLoading && (
-          <div className="mt-4 p-4 bg-muted rounded-lg">
-            <p className="text-sm text-muted-foreground">Loading dashboard data...</p>
-          </div>
-        )}
       </div>
-      <DashboardStats stats={stats} />
+      
+      {/* Show batch status tracker prominently if there are active or failed batches */}
+      <div className="mb-6">
+        <BatchStatusTracker />
+      </div>
+      
+      {statsLoading ? (
+        <div className="p-4 bg-muted rounded-lg">
+          <p className="text-sm text-muted-foreground">Loading dashboard data...</p>
+        </div>
+      ) : (
+        <DashboardStats stats={stats} />
+      )}
     </div>
   );
 }

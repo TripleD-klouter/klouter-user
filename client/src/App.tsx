@@ -56,21 +56,16 @@ function AuthenticatedApp() {
   const [location, setLocation] = useLocation();
   const { user } = useUser();
   
-  // Check if user has a current tenant
+  // Check if user has a current tenant (includes onboarding status)
   const { data: tenantData, isLoading: tenantLoading } = useQuery({
     queryKey: ['/api/tenants/current'],
     enabled: !!user?.id,
   });
 
-  // Check onboarding status
-  const { data: onboardingData, isLoading: onboardingLoading } = useQuery({
-    queryKey: ['/api/tenants/onboarding-status'],
-    enabled: !!(tenantData as any)?.tenant,
-  });
-
   const tenant = (tenantData as any)?.tenant;
-  const isOnboardingComplete = (onboardingData as any)?.completed;
-  const isLoading = tenantLoading || onboardingLoading;
+  // Use onboardingCompleted directly from tenant object - no need for separate API call
+  const isOnboardingComplete = tenant?.onboardingCompleted ?? false;
+  const isLoading = tenantLoading;
 
   // If user doesn't have a tenant, redirect to onboarding (tenant creation)
   if (!tenantLoading && !tenant && location !== '/onboarding') {
@@ -96,12 +91,13 @@ function AuthenticatedApp() {
   };
 
   // Hide sidebar during onboarding to keep users focused
-  const shouldShowSidebar = isOnboardingComplete;
+  // Show sidebar while loading if we don't know yet (better UX than blank screen)
+  const shouldShowSidebar = isLoading || isOnboardingComplete;
 
   return (
     <SidebarProvider style={sidebarStyle as React.CSSProperties}>
       <div className="flex h-screen w-full">
-        {shouldShowSidebar && <AppSidebar tier={(tenantData as any)?.tenant?.tier || 'basic'} />}
+        {shouldShowSidebar && <AppSidebar tier={tenant?.tier || 'basic'} />}
         <div className="flex flex-col flex-1">
           <header className="flex items-center justify-between p-2 border-b">
             {shouldShowSidebar && <SidebarTrigger data-testid="button-sidebar-toggle" />}
@@ -121,7 +117,16 @@ function AuthenticatedApp() {
             </div>
           </header>
           <main className="flex-1 overflow-auto">
-            <Router />
+            {isLoading ? (
+              <div className="flex items-center justify-center h-full">
+                <div className="text-center space-y-4">
+                  <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto"></div>
+                  <p className="text-sm text-muted-foreground">Loading your dashboard...</p>
+                </div>
+              </div>
+            ) : (
+              <Router />
+            )}
           </main>
         </div>
       </div>

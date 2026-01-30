@@ -103,7 +103,7 @@ import {
 } from './objectStorage';
 import { ObjectPermission } from './objectAcl';
 import { db } from './db';
-import { eq, and, or, isNull, sql, inArray } from 'drizzle-orm';
+import { eq, and, or, isNull, sql, inArray, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { registerConnectorRoutes } from './connectorRoutes';
 import { firecrawlService } from './services/firecrawlService';
@@ -4571,6 +4571,88 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching content requests:", error);
       res.status(500).json({ error: "Failed to fetch content requests" });
+    }
+  });
+
+  // Check for stale content requests and mark them as failed
+  // This can be called periodically or manually to detect N8N workflow failures
+  app.post("/api/ai/check-stale-requests", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      
+      if (!userId) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+
+      // Get user's tenant
+      const user = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+
+      // Find stale requests (older than 15 minutes, still pending or processing)
+      const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+      
+      const staleRequests = await db
+        .select()
+        .from(contentRequests)
+        .where(
+          and(
+            eq(contentRequests.tenantId, tenantId),
+            or(
+              eq(contentRequests.status, 'pending'),
+              eq(contentRequests.status, 'processing')
+            ),
+            lt(contentRequests.createdAt, fifteenMinutesAgo)
+          )
+        );
+
+      if (staleRequests.length === 0) {
+        return res.json({ 
+          message: "No stale requests found",
+          markedAsFailed: 0 
+        });
+      }
+
+      // Mark stale requests as failed
+      const failedIds: string[] = [];
+      const batchIds = new Set<string>();
+      
+      for (const request of staleRequests) {
+        await storage.updateContentRequest(request.id, {
+          status: "failed",
+          errorMessage: "Request timed out - N8N workflow may have failed",
+          errorDetails: { reason: "stale_timeout", originalStatus: request.status }
+        });
+        failedIds.push(request.id);
+        if (request.batchId) {
+          batchIds.add(request.batchId);
+        }
+      }
+
+      // Create notification for each affected batch
+      const batchIdArray = Array.from(batchIds);
+      for (const batchId of batchIdArray) {
+        const batchRequests = staleRequests.filter(r => r.batchId === batchId);
+        await createNotification(
+          tenantId,
+          userId,
+          'batch_error',
+          'Batch Generation Failed',
+          `${batchRequests.length} post${batchRequests.length > 1 ? 's' : ''} failed to generate. The N8N workflow may have encountered an error.`,
+          { batchId, failedCount: batchRequests.length }
+        );
+      }
+
+      res.json({ 
+        message: `Marked ${failedIds.length} stale requests as failed`,
+        markedAsFailed: failedIds.length,
+        affectedBatches: Array.from(batchIds)
+      });
+    } catch (error) {
+      console.error("Error checking stale requests:", error);
+      res.status(500).json({ error: "Failed to check stale requests" });
     }
   });
 
