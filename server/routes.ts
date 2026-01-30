@@ -2970,6 +2970,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // POST /api/post-approvals/bulk-delete - Delete multiple approvals in one request
+  app.post("/api/post-approvals/bulk-delete", authenticateClerk, async (req, res) => {
+    try {
+      const { approvalIds } = req.body;
+      
+      if (!Array.isArray(approvalIds) || approvalIds.length === 0) {
+        return res.status(400).json({ error: "approvalIds must be a non-empty array" });
+      }
+      
+      // Get current tenant
+      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+      if (!user.length || !user[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+      const tenantId = user[0].currentTenantId;
+      
+      // Delete all approvals that belong to this tenant in a single query
+      const result = await db
+        .delete(postApprovals)
+        .where(
+          and(
+            inArray(postApprovals.id, approvalIds),
+            eq(postApprovals.tenantId, tenantId)
+          )
+        )
+        .returning({ id: postApprovals.id });
+      
+      res.json({ 
+        success: true,
+        deletedCount: result.length,
+        message: `Successfully deleted ${result.length} approval(s)`
+      });
+    } catch (error) {
+      console.error("Error bulk deleting approvals:", error);
+      res.status(500).json({ error: "Failed to delete approvals" });
+    }
+  });
+
   // DELETE /api/post-approvals/:id - Delete approval
   app.delete("/api/post-approvals/:id", authenticateClerk, async (req, res) => {
     try {

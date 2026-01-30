@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye, Users } from "lucide-react";
+import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye, Users, Loader2 } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
@@ -335,19 +335,17 @@ export default function ApprovalQueue() {
 
   const bulkDeleteMutation = useMutation({
     mutationFn: async (approvalIds: string[]) => {
-      const results = await Promise.all(
-        approvalIds.map(id => apiRequest('DELETE', `/api/post-approvals/${id}`))
-      );
-      return results;
+      // Single bulk delete request instead of one-by-one
+      const response = await apiRequest('POST', '/api/post-approvals/bulk-delete', { approvalIds });
+      return response;
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
-      const deletedCount = selectedApprovalIds.length;
       setSelectedApprovalIds([]);
       toast({
         title: "Posts deleted",
-        description: `Deleted ${deletedCount} post(s).`,
+        description: data.message || `Deleted ${data.deletedCount} post(s).`,
       });
     },
     onError: (error: any) => {
@@ -638,8 +636,27 @@ export default function ApprovalQueue() {
     );
   };
 
+  const isBulkOperationInProgress = bulkDeleteMutation.isPending || bulkUpdateMutation.isPending;
+
   return (
-    <div className="h-full overflow-auto p-6">
+    <div className="h-full overflow-auto p-6 relative">
+      {/* Loading overlay for bulk operations */}
+      {isBulkOperationInProgress && (
+        <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center" data-testid="loading-overlay">
+          <div className="flex flex-col items-center gap-4 p-6 bg-card rounded-lg border shadow-lg">
+            <Loader2 className="h-10 w-10 animate-spin text-primary" />
+            <div className="text-center">
+              <p className="font-semibold text-lg">
+                {bulkDeleteMutation.isPending ? "Deleting posts..." : "Updating posts..."}
+              </p>
+              <p className="text-sm text-muted-foreground mt-1">
+                Processing {selectedApprovalIds.length} item(s). Please wait.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="max-w-7xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
