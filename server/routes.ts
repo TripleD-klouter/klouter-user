@@ -2439,24 +2439,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Normalize contentData to array format
       const contentData = request.contentData as any;
+      
+      // Extract profileIds from the original request's criteriaJson
+      const criteriaJson = request.criteriaJson as any;
+      const originalProfileIds: string[] = criteriaJson?.profileIds || [];
+      const originalScheduledFor = criteriaJson?.scheduledFor;
+      
       let postsToCreate: Array<{
         content: string;
         mediaUrls?: string[];
         scheduledFor?: string | Date;
         profileId?: string;
+        profileIds?: string[];
         platform?: string;
       }> = [];
 
       // Handle single vs batch requests
       if (request.requestType === 'batch' && Array.isArray(contentData)) {
-        postsToCreate = contentData;
+        // Merge original profileIds into each content item
+        postsToCreate = contentData.map((item: any) => ({
+          ...item,
+          profileIds: item.profileIds || originalProfileIds,
+          scheduledFor: item.scheduledFor || originalScheduledFor,
+        }));
       } else if (request.requestType === 'single') {
         // Single request - contentData should be an object
         postsToCreate = [{
           content: contentData.text || contentData.content || '',
           mediaUrls: contentData.mediaUrls || [],
-          scheduledFor: contentData.scheduledFor,
+          scheduledFor: contentData.scheduledFor || originalScheduledFor,
           profileId: contentData.profileId,
+          profileIds: contentData.profileIds || originalProfileIds,
           platform: contentData.platform,
         }];
       } else {
@@ -2489,15 +2502,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const createdPosts: any[] = [];
           
           for (const postData of postsToCreate) {
+            // Use profileIds array if available, otherwise fall back to single profileId
+            const profileIdsToUse = postData.profileIds && postData.profileIds.length > 0 
+              ? postData.profileIds 
+              : (postData.profileId ? [postData.profileId] : null);
+            
             const [newPost] = await tx.insert(posts).values({
               tenantId,
               userId: request.userId, // Use original requester
               content: postData.content.trim(),
               mediaUrls: postData.mediaUrls || [],
-              profileId: postData.profileId || null,
+              profileId: postData.profileId || (profileIdsToUse?.[0] || null), // Legacy single profile
               platform: postData.platform || null,
               platforms: postData.platform ? [postData.platform] : null,
-              profileIds: postData.profileId ? [postData.profileId] : null,
+              profileIds: profileIdsToUse, // Use the properly resolved profileIds
               batchId: batchId,
               status: 'scheduled', // Auto-approved posts are scheduled
               approvalStatus: 'approved', // Mark as approved
@@ -2538,12 +2556,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const createdApprovals: any[] = [];
           
           for (const postData of postsToCreate) {
+            // Use profileIds array if available, otherwise fall back to single profileId
+            const profileIdsToUse = postData.profileIds && postData.profileIds.length > 0 
+              ? postData.profileIds 
+              : (postData.profileId ? [postData.profileId] : null);
+            
             const [newApproval] = await tx.insert(postApprovals).values({
               tenantId,
               userId: request.userId, // Use original requester
               content: postData.content.trim(),
               mediaUrls: postData.mediaUrls || [],
-              profileId: postData.profileId || null,
+              profileId: postData.profileId || (profileIdsToUse?.[0] || null), // Legacy single profile
+              profileIds: profileIdsToUse, // Multiple profiles
               platform: postData.platform || null,
               scheduledFor: postData.scheduledFor ? new Date(postData.scheduledFor) : null,
               approvalStatus: 'pending_approval',

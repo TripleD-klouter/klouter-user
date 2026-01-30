@@ -124,14 +124,51 @@ export default function ApprovalQueue() {
   const [rejectingApproval, setRejectingApproval] = useState<Approval | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [viewingApproval, setViewingApproval] = useState<Approval | null>(null);
+  const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
+  const [bulkProfileDialogOpen, setBulkProfileDialogOpen] = useState(false);
+  const [bulkProfileIds, setBulkProfileIds] = useState<string[]>([]);
   const { toast } = useToast();
 
-  // Fetch connected profiles only when edit dialog is open (lazy load)
+  // Fetch connected profiles when edit dialog or bulk dialog is open (lazy load)
   const { data: accountsData } = useQuery<{ accounts: SocialProfile[] }>({
     queryKey: ['/api/social/accounts'],
-    enabled: !!editingApproval, // Only fetch when edit dialog is open
+    enabled: !!editingApproval || bulkProfileDialogOpen, // Fetch when either dialog is open
   });
   const connectedProfiles = accountsData?.accounts?.filter(p => p.isConnected) || [];
+
+  // Clear selection when tab changes
+  const handleTabChange = (value: string) => {
+    setSelectedTab(value);
+    setSelectedApprovalIds([]);
+  };
+
+  // Toggle selection of an approval
+  const toggleApprovalSelection = (approvalId: string) => {
+    setSelectedApprovalIds(prev =>
+      prev.includes(approvalId)
+        ? prev.filter(id => id !== approvalId)
+        : [...prev, approvalId]
+    );
+  };
+
+  // Select all pending approvals
+  const selectAllPending = () => {
+    const pendingApprovals = approvals.filter(a => a.approval.approvalStatus === 'pending_approval');
+    if (selectedApprovalIds.length === pendingApprovals.length) {
+      setSelectedApprovalIds([]);
+    } else {
+      setSelectedApprovalIds(pendingApprovals.map(a => a.approval.id));
+    }
+  };
+
+  // Toggle profile for bulk selection
+  const toggleBulkProfile = (profileId: string) => {
+    setBulkProfileIds(prev =>
+      prev.includes(profileId)
+        ? prev.filter(id => id !== profileId)
+        : [...prev, profileId]
+    );
+  };
 
   const { data: approvalsData, isLoading } = useQuery<{ approvals: Approval[]; pendingCount: number }>({
     queryKey: selectedTab !== 'all' 
@@ -269,6 +306,52 @@ export default function ApprovalQueue() {
     },
   });
 
+  const bulkUpdateMutation = useMutation({
+    mutationFn: async ({ approvalIds, profileIds }: { approvalIds: string[]; profileIds: string[] }) => {
+      const results = await Promise.all(
+        approvalIds.map(id => apiRequest('PATCH', `/api/post-approvals/${id}`, { profileIds }))
+      );
+      return results;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      setBulkProfileDialogOpen(false);
+      setSelectedApprovalIds([]);
+      setBulkProfileIds([]);
+      toast({
+        title: "Profiles updated",
+        description: `Updated profiles for ${selectedApprovalIds.length} post(s).`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Bulk update failed",
+        description: error.message || "Failed to update profiles.",
+      });
+    },
+  });
+
+  const handleBulkProfileUpdate = () => {
+    if (selectedApprovalIds.length === 0 || bulkProfileIds.length === 0) {
+      toast({
+        variant: "destructive",
+        title: "Selection required",
+        description: "Please select posts and at least one profile.",
+      });
+      return;
+    }
+    bulkUpdateMutation.mutate({
+      approvalIds: selectedApprovalIds,
+      profileIds: bulkProfileIds,
+    });
+  };
+
+  const openBulkProfileDialog = () => {
+    setBulkProfileIds([]);
+    setBulkProfileDialogOpen(true);
+  };
+
   const handleApprove = (approvalId: string) => {
     approveMutation.mutate(approvalId);
   };
@@ -348,16 +431,29 @@ export default function ApprovalQueue() {
       ? displayProfiles.map(p => p.profileName).join(", ")
       : "No Profile Selected";
 
+    const isSelected = selectedApprovalIds.includes(approval.id);
+    const isPending = approval.approvalStatus === 'pending_approval';
+
     return (
       <Card 
         key={approval.id} 
-        className="hover-elevate cursor-pointer" 
+        className={`hover-elevate cursor-pointer ${isSelected ? 'ring-2 ring-primary' : ''}`}
         data-testid={`card-approval-${approval.id}`}
         onClick={() => setViewingApproval(item)}
       >
         <CardHeader className="pb-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
+              {isPending && (
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  onChange={() => toggleApprovalSelection(approval.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  className="h-4 w-4 rounded border-gray-300 cursor-pointer flex-shrink-0"
+                  data-testid={`checkbox-approval-${approval.id}`}
+                />
+              )}
               <div className="flex -space-x-1 flex-shrink-0">
                 {displayProfiles.length > 0 ? (
                   displayProfiles.slice(0, 3).map((p, idx) => {
@@ -529,13 +625,50 @@ export default function ApprovalQueue() {
           )}
         </div>
 
-        <Tabs value={selectedTab} onValueChange={setSelectedTab} data-testid="tabs-filter">
+        <Tabs value={selectedTab} onValueChange={handleTabChange} data-testid="tabs-filter">
           <TabsList>
             <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
             <TabsTrigger value="pending_approval" data-testid="tab-pending">Pending</TabsTrigger>
             <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
             <TabsTrigger value="rejected" data-testid="tab-rejected">Rejected</TabsTrigger>
           </TabsList>
+          
+          {/* Bulk action bar */}
+          {selectedApprovalIds.length > 0 && (
+            <div className="flex items-center gap-3 mt-4 p-3 bg-primary/10 rounded-md border border-primary/20">
+              <span className="text-sm font-medium">{selectedApprovalIds.length} selected</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={openBulkProfileDialog}
+                data-testid="button-bulk-assign-profiles"
+              >
+                <Users className="h-4 w-4 mr-1" />
+                Assign Profiles
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedApprovalIds([])}
+                data-testid="button-clear-selection"
+              >
+                Clear Selection
+              </Button>
+              <div className="ml-auto">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={selectAllPending}
+                  data-testid="button-select-all"
+                >
+                  {selectedApprovalIds.length === approvals.filter(a => a.approval.approvalStatus === 'pending_approval').length 
+                    ? "Deselect All" 
+                    : "Select All Pending"}
+                </Button>
+              </div>
+            </div>
+          )}
+          
           <TabsContent value={selectedTab} className="mt-6">
             {renderContent()}
           </TabsContent>
@@ -717,6 +850,65 @@ export default function ApprovalQueue() {
             )}
             <Button variant="ghost" onClick={() => setViewingApproval(null)} data-testid="button-close-view">
               Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Profile Assignment Dialog */}
+      <Dialog open={bulkProfileDialogOpen} onOpenChange={setBulkProfileDialogOpen}>
+        <DialogContent data-testid="dialog-bulk-profiles">
+          <DialogHeader>
+            <DialogTitle>Assign Profiles to {selectedApprovalIds.length} Post(s)</DialogTitle>
+            <DialogDescription>
+              Select which social profiles should receive the selected posts.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <Label className="mb-2 block">Select Profiles</Label>
+            <div className="space-y-2 max-h-60 overflow-y-auto border rounded-md p-3">
+              {connectedProfiles.map((profile) => {
+                const platformKey = profile.platform as keyof typeof platformIcons;
+                const platformData = platformIcons[platformKey] || platformIcons.linkedin;
+                const PlatformIcon = platformData.Icon;
+                const isSelected = bulkProfileIds.includes(profile.id);
+                return (
+                  <div 
+                    key={profile.id} 
+                    className={`flex items-center gap-3 p-2 rounded-md cursor-pointer hover-elevate ${isSelected ? 'bg-primary/10 border border-primary/30' : 'border border-transparent'}`}
+                    onClick={() => toggleBulkProfile(profile.id)}
+                    data-testid={`checkbox-bulk-profile-${profile.id}`}
+                  >
+                    <input 
+                      type="checkbox" 
+                      checked={isSelected}
+                      onChange={(e) => { e.stopPropagation(); toggleBulkProfile(profile.id); }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="h-4 w-4 rounded border-gray-300 cursor-pointer"
+                    />
+                    <PlatformIcon className={`h-4 w-4 ${platformData.color} flex-shrink-0`} />
+                    <span className="text-sm">{profile.accountName}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {connectedProfiles.length === 0 && (
+              <p className="text-sm text-muted-foreground">No connected profiles available.</p>
+            )}
+            {bulkProfileIds.length > 0 && (
+              <p className="text-xs text-muted-foreground mt-2">{bulkProfileIds.length} profile(s) selected</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkProfileDialogOpen(false)} data-testid="button-cancel-bulk">
+              Cancel
+            </Button>
+            <Button 
+              onClick={handleBulkProfileUpdate} 
+              disabled={bulkUpdateMutation.isPending || bulkProfileIds.length === 0}
+              data-testid="button-apply-bulk"
+            >
+              {bulkUpdateMutation.isPending ? "Updating..." : `Apply to ${selectedApprovalIds.length} Post(s)`}
             </Button>
           </DialogFooter>
         </DialogContent>
