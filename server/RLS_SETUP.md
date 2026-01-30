@@ -4,6 +4,31 @@
 
 This document explains how to apply Row Level Security (RLS) policies to the Supabase database for the klouter.ai platform. RLS provides defense-in-depth security by enforcing tenant isolation at the database level.
 
+## Quick Fix for Production Issues
+
+If you're experiencing issues like:
+- "Only administrators can analyze websites" (403 errors)
+- Onboarding wizard showing for existing users
+- Permission denied errors
+
+### Step 1: Run the Production Fix Script
+
+Run the **`server/production-fix.sql`** script in your Supabase SQL Editor. This script:
+1. Ensures the unique constraint exists on role_features table
+2. Populates the `role_features` table with proper permissions for all roles
+3. Marks existing tenants as onboarding complete (those with brand profiles, social accounts, or posts)
+4. Adds RLS policies for the notifications table
+5. Verifies cascade delete constraints and RLS status
+
+This script is **idempotent** - safe to run multiple times.
+
+### Step 2: Apply Full RLS Policies (if needed)
+
+If this is a fresh deployment or you need to ensure all RLS policies are applied, also run:
+- **`server/rls-policies.sql`** - Contains the complete set of RLS policies for all tables
+
+**Note:** The rls-policies.sql file is NOT idempotent for existing policies. If you get "policy already exists" errors, those policies are already applied correctly.
+
 ## Security Model
 
 **RLS Responsibilities:**

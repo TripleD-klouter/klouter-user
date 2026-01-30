@@ -410,6 +410,39 @@ TO authenticated
 USING (true);
 
 -- ============================================================================
+-- NOTIFICATIONS TABLE RLS POLICIES
+-- ============================================================================
+
+-- Enable RLS on notifications table
+ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
+
+-- Drop existing policies if they exist (idempotent)
+DROP POLICY IF EXISTS "Users can view their own notifications" ON notifications;
+DROP POLICY IF EXISTS "Users can manage their own notifications" ON notifications;
+
+-- SELECT policy: Users can only see their own notifications in their tenant
+CREATE POLICY "Users can view their own notifications"
+ON notifications
+FOR SELECT
+USING (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+-- ALL policy: Users can manage their own notifications
+CREATE POLICY "Users can manage their own notifications"
+ON notifications
+FOR ALL
+USING (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+)
+WITH CHECK (
+  user_id = current_setting('app.current_user_id', true)::varchar
+  AND tenant_id = current_setting('app.current_tenant_id', true)::varchar
+);
+
+-- ============================================================================
 -- GLOBAL/REFERENCE TABLES (Minimal or No RLS)
 -- ============================================================================
 -- These tables contain global system data:
