@@ -141,7 +141,7 @@ export const tenantUsers = pgTable("tenant_users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  roleId: uuid("role_id").notNull().references(() => roles.id),
+  roleId: uuid("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
   permissionsLastUpdated: timestamp("permissions_last_updated").default(sql`now()`),
   isActive: boolean("is_active").notNull().default(true),
   invitedBy: text("invited_by").references(() => users.id, { onDelete: "set null" }),
