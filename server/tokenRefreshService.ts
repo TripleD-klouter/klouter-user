@@ -1,10 +1,14 @@
 import { storage } from './storage';
 import { ProviderFactory } from './oauth/ProviderFactory';
 import { OAuthProvider } from './oauth/OAuthProvider';
+import { acquireLock, releaseLock, renewLock } from './redis';
 
 const BATCH_SIZE = parseInt(process.env.TOKEN_REFRESH_BATCH_SIZE || '50', 10);
 const BATCH_DELAY_MS = parseInt(process.env.TOKEN_REFRESH_BATCH_DELAY_MS || '2000', 10);
 const CONCURRENCY = parseInt(process.env.TOKEN_REFRESH_CONCURRENCY || '5', 10);
+const LOCK_KEY = 'lock:token_refresh';
+const LOCK_TTL_SECONDS = 600;
+const LOCK_RENEWAL_INTERVAL_MS = 120000;
 
 export class TokenRefreshService {
   private isRunning = false;
@@ -68,11 +72,24 @@ export class TokenRefreshService {
       return;
     }
 
+    const lockValue = await acquireLock(LOCK_KEY, LOCK_TTL_SECONDS);
+    if (!lockValue) {
+      console.log('[TokenRefresh] Another instance holds the lock, skipping');
+      return;
+    }
+
     this.isProcessing = true;
     const startTime = Date.now();
     let totalProcessed = 0;
     let totalSuccess = 0;
     let totalFailed = 0;
+
+    const renewalTimer = setInterval(async () => {
+      const renewed = await renewLock(LOCK_KEY, lockValue, LOCK_TTL_SECONDS);
+      if (!renewed) {
+        console.warn('[TokenRefresh] Lock renewal failed - another instance may take over');
+      }
+    }, LOCK_RENEWAL_INTERVAL_MS);
 
     try {
       let connectors = await this.fetchConnectorsWithRetry();
@@ -109,7 +126,9 @@ export class TokenRefreshService {
     } catch (error) {
       console.error('[TokenRefresh] Critical error in refresh cycle:', error);
     } finally {
+      clearInterval(renewalTimer);
       this.isProcessing = false;
+      await releaseLock(LOCK_KEY, lockValue);
       const duration = ((Date.now() - startTime) / 1000).toFixed(1);
       console.log(`[TokenRefresh] Cycle complete in ${duration}s: ${totalSuccess} success, ${totalFailed} failed, ${totalProcessed} total`);
     }

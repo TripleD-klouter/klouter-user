@@ -4,6 +4,10 @@ import { runMigrations } from 'stripe-replit-sync';
 import { registerRoutes } from "./routes";
 import { log } from "./vite";
 import { tokenRefreshService } from "./tokenRefreshService";
+import { redisHealthCheck, isRedisAvailable } from "./redis";
+import { startWebhookQueueProcessor, stopWebhookQueueProcessor } from "./webhookQueue";
+import { startStaleRequestChecker, stopStaleRequestChecker } from "./staleRequestChecker";
+import { stopSSE } from "./notificationSSE";
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
 import { createServer as createViteServer, createLogger } from "vite";
@@ -232,5 +236,37 @@ app.use((req, res, next) => {
     console.log('[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS:', process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS ? 'configured' : 'NOT CONFIGURED');
     
     tokenRefreshService.start(60);
+    startWebhookQueueProcessor();
+    startStaleRequestChecker();
+
+    if (isRedisAvailable()) {
+      redisHealthCheck().then(healthy => {
+        console.log(`[Startup] Redis: ${healthy ? 'connected' : 'FAILED TO CONNECT'}`);
+      });
+    } else {
+      console.log('[Startup] Redis: NOT CONFIGURED (in-memory fallbacks active)');
+    }
   });
+
+  function gracefulShutdown(signal: string) {
+    console.log(`[Shutdown] Received ${signal}, shutting down gracefully...`);
+    
+    tokenRefreshService.stop();
+    stopWebhookQueueProcessor();
+    stopStaleRequestChecker();
+    stopSSE();
+
+    server.close(() => {
+      console.log('[Shutdown] HTTP server closed');
+      process.exit(0);
+    });
+
+    setTimeout(() => {
+      console.error('[Shutdown] Forced shutdown after timeout');
+      process.exit(1);
+    }, 10000);
+  }
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 })();

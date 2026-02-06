@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Bell, Check, Trash2, X, Calendar, CheckCircle, PartyPopper, AlertTriangle, Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +12,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { formatDistanceToNow } from "date-fns";
-import { supabase } from "@/lib/supabase";
 import { useToast } from "@/hooks/use-toast";
 import { useUser } from "@clerk/clerk-react";
 
@@ -26,13 +25,20 @@ type Notification = {
   createdAt: string;
 };
 
+const POLL_INTERVAL_ACTIVE_MS = 60000;
+const SSE_RECONNECT_DELAY_MS = 5000;
+const MAX_RECONNECT_ATTEMPTS = 5;
+
 export function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const { toast } = useToast();
   const { user } = useUser();
-
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef<NodeJS.Timeout | null>(null);
   const { data: notificationsData } = useQuery<{ notifications: Notification[] }>({
     queryKey: ['/api/notifications'],
+    refetchInterval: POLL_INTERVAL_ACTIVE_MS,
   });
 
   const { data: tenantData } = useQuery<{ tenant: { id: string } }>({
@@ -42,56 +48,86 @@ export function NotificationBell() {
   const notifications = notificationsData?.notifications || [];
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
-  // Real-time subscription to notifications table (filtered by tenantId and userId)
-  useEffect(() => {
-    if (!tenantData?.tenant?.id || !user?.id) return;
-    
-    const tenantId = tenantData.tenant.id;
-    const userId = user.id;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+  const getToken = useCallback(async (): Promise<string | null> => {
+    try {
+      if (window.Clerk?.session) {
+        return await window.Clerk.session.getToken();
+      }
+    } catch {}
+    return null;
+  }, []);
+
+  const connectSSE = useCallback(async () => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+
+    const token = await getToken();
+    if (!token) {
+      return;
+    }
 
     try {
-      channel = supabase
-        .channel(`notifications_${userId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'notifications',
-            filter: `tenant_id=eq.${tenantId},user_id=eq.${userId}`,
-          },
-          (payload) => {
-            console.log('Notification change received for user:', userId, payload);
+      const es = new EventSource(`/api/notifications/stream?token=${encodeURIComponent(token)}`);
+      eventSourceRef.current = es;
+
+      es.onopen = () => {
+        reconnectAttemptsRef.current = 0;
+      };
+
+      es.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+
+          if (data.type === 'notification') {
             queryClient.invalidateQueries({ queryKey: ['/api/notifications'] });
-            
-            // Show toast for new notifications
-            if (payload.eventType === 'INSERT' && payload.new) {
-              const newNotif = payload.new as Notification;
+
+            if (data.data?.title) {
               toast({
-                title: newNotif.title,
-                description: newNotif.message,
+                title: data.data.title,
+                description: data.data.message,
               });
             }
           }
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            console.log(`Successfully subscribed to notifications for user: ${userId} in tenant: ${tenantId}`);
-          } else if (status === 'CHANNEL_ERROR') {
-            console.error('Error subscribing to notifications channel');
-          }
-        });
-    } catch (error) {
-      console.error('Supabase subscription error:', error);
+        } catch {}
+      };
+
+      es.onerror = () => {
+        es.close();
+        eventSourceRef.current = null;
+
+        reconnectAttemptsRef.current++;
+
+        if (reconnectAttemptsRef.current <= MAX_RECONNECT_ATTEMPTS) {
+          const delay = SSE_RECONNECT_DELAY_MS * Math.min(reconnectAttemptsRef.current, 3);
+          reconnectTimerRef.current = setTimeout(() => {
+            connectSSE();
+          }, delay);
+        } else {
+          console.log('[Notifications] SSE reconnect limit reached, polling continues as fallback');
+        }
+      };
+    } catch {
     }
+  }, [getToken, toast]);
+
+  useEffect(() => {
+    if (!tenantData?.tenant?.id || !user?.id) return;
+
+    connectSSE();
 
     return () => {
-      if (channel) {
-        supabase.removeChannel(channel);
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
       }
     };
-  }, [toast, tenantData?.tenant?.id, user?.id]);
+  }, [tenantData?.tenant?.id, user?.id, connectSSE]);
 
   const markAsReadMutation = useMutation({
     mutationFn: async (id: string) => {

@@ -62,6 +62,9 @@ import {
   extractContentPatterns,
   type AnonymizedPost
 } from './services/dataAnonymization';
+import { rateLimit, rateLimitByTenant } from './rateLimiter';
+import { enqueueWebhookJob, getQueueStatus } from './webhookQueue';
+import { addSSEClient, broadcastNotification, getSSEStats } from './notificationSSE';
 
 // Initialize Clerk client for server-side operations
 const clerkClient = createClerkClient({ 
@@ -143,7 +146,9 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   registerConnectorRoutes(app);
-  
+
+  app.use('/api/', rateLimit('api'));
+
   // Public endpoint to get Clerk configuration
   app.get("/api/config/clerk", (req, res) => {
     res.json({ 
@@ -330,7 +335,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .set({ currentTenantId: newTenant.id })
         .where(eq(users.id, req.user!.id));
       
-      invalidateUserCache(req.user!.id);
+      await invalidateUserCache(req.user!.id);
       
       res.status(201).json(newTenant);
     } catch (error) {
@@ -1538,7 +1543,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               .set({ currentTenantId: null })
               .where(eq(users.currentTenantId, currentTenantId));
             
-            invalidateUserCache(userId);
+            await invalidateUserCache(userId);
             // Database cascade deletes will handle:
             // - Social accounts (via tenantId FK)
             // - Posts (via tenantId FK)
@@ -1558,7 +1563,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               )
             );
             await db.update(users).set({ currentTenantId: null }).where(eq(users.id, userId));
-            invalidateUserCache(userId);
+            await invalidateUserCache(userId);
           }
         } else {
           // Non-admin user: just remove them from the tenant
@@ -1569,7 +1574,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             )
           );
           await db.update(users).set({ currentTenantId: null }).where(eq(users.id, userId));
-          invalidateUserCache(userId);
+          await invalidateUserCache(userId);
         }
       }
       
@@ -3051,6 +3056,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Notification Management Endpoints
+
+  // GET /api/notifications/stream - SSE stream for real-time notifications
+  // Uses query param ?token= since EventSource API doesn't support custom headers
+  app.get("/api/notifications/stream", async (req, res) => {
+    try {
+      const token = req.query.token as string;
+      if (!token) {
+        return res.status(401).json({ error: "Token required" });
+      }
+
+      const { verifyToken } = await import('@clerk/backend');
+      const payload = await verifyToken(token, { secretKey: process.env.CLERK_SECRET_KEY! });
+      if (!payload || !payload.sub) {
+        return res.status(403).json({ error: "Invalid token" });
+      }
+
+      const dbUser = await db.select().from(users).where(eq(users.id, payload.sub)).limit(1);
+      if (!dbUser.length || !dbUser[0].currentTenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const tenantId = dbUser[0].currentTenantId;
+      const userId = dbUser[0].id;
+      const connectionId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+
+      res.write(`data: ${JSON.stringify({ type: 'connected', connectionId })}\n\n`);
+
+      addSSEClient(res, userId, tenantId, connectionId);
+
+      req.on('close', () => {});
+    } catch (error) {
+      console.error("Error setting up SSE stream:", error);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Failed to establish notification stream" });
+      }
+    }
+  });
   
   // GET /api/notifications - List all notifications for user
   app.get("/api/notifications", authenticateClerk, async (req, res) => {
@@ -4189,54 +4238,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
         message,
         metadata,
       });
+
+      broadcastNotification(tenantId, userId, { type, title, message, metadata });
     } catch (error) {
       console.error('Error creating notification:', error);
     }
   }
 
-  // Helper function to call n8n webhook (fire-and-forget async)
-  async function callN8nWebhookAsync(webhookUrl: string, payload: any, requestId: string): Promise<void> {
-    try {
-      // Update status to processing before calling webhook
-      await storage.updateContentRequest(requestId, {
-        status: "processing",
-        startedAt: new Date(),
-        progressDetail: "Sending request to klouter.ai generation service...",
-      });
-
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(120000), // 120 second timeout
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`n8n webhook failed: ${response.statusText} - ${errorText}`);
-      }
-
-      // Log successful webhook call
-      console.log(`n8n webhook called successfully for request ${requestId}`);
-    } catch (error: any) {
-      console.error('Error calling n8n webhook:', error);
-      
-      // Update request as failed
-      await storage.updateContentRequest(requestId, {
-        status: "failed",
-        completedAt: new Date(),
-        errorMessage: error.message || "Failed to call klouter.ai generation service",
-        errorDetails: {
-          error: error.message,
-          timestamp: new Date().toISOString(),
-        },
-      });
-    }
+  async function callN8nWebhookAsync(webhookUrl: string, payload: any, requestId: string, tenantId?: string, userId?: string): Promise<void> {
+    await enqueueWebhookJob({
+      type: 'single',
+      webhookUrl,
+      payload,
+      requestId,
+      tenantId: tenantId || '',
+      userId: userId || '',
+    });
   }
 
-  // Helper function to call n8n webhook for batch requests
   async function callN8nBatchWebhookAsync(
     webhookUrl: string,
     batchId: string,
@@ -4245,72 +4264,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
     userId: string,
     autoApproveAIPosts: boolean
   ): Promise<void> {
-    try {
-      console.log(`[Batch Scheduling] Calling n8n webhook for batch ${batchId} with ${requests.length} requests (autoApprove: ${autoApproveAIPosts})`);
+    const payload = {
+      requestType: 'batch',
+      batchId,
+      totalRequests: requests.length,
+      autoApproveAIPosts,
+      requests: requests.map(r => ({
+        requestId: r.requestId,
+        scheduledFor: r.scheduledFor,
+        tenantId: r.tenantId,
+        userId: r.userId,
+        criteria: r.criteria,
+      })),
+    };
 
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          requestType: 'batch',
-          batchId,
-          totalRequests: requests.length,
-          autoApproveAIPosts,
-          requests: requests.map(r => ({
-            requestId: r.requestId,
-            scheduledFor: r.scheduledFor,
-            tenantId: r.tenantId,
-            userId: r.userId,
-            criteria: r.criteria,
-          })),
-        }),
-        signal: AbortSignal.timeout(120000),
-      });
+    await enqueueWebhookJob({
+      type: 'batch',
+      webhookUrl,
+      payload,
+      requestId: batchId,
+      batchId,
+      batchRequestIds: requests.map(r => r.requestId),
+      tenantId,
+      userId,
+    });
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`n8n batch webhook failed: ${response.statusText} - ${errorText}`);
-      }
-
-      console.log(`[Batch Scheduling] n8n webhook called successfully for batch ${batchId}`);
-      
-      // Create success notification
-      await createNotification(
-        tenantId,
-        userId,
-        'batch_started',
-        'Batch Scheduling Started',
-        `Started generating ${requests.length} AI posts for your scheduled dates.`,
-        { batchId, totalRequests: requests.length }
-      );
-    } catch (error: any) {
-      console.error('[Batch Scheduling] Error calling n8n webhook:', error);
-      
-      // Update all requests as failed
-      for (const request of requests) {
-        await storage.updateContentRequest(request.requestId, {
-          status: "failed",
-          completedAt: new Date(),
-          errorMessage: error.message || "Failed to call batch generation service",
-        });
-      }
-      
-      // Create error notification
-      await createNotification(
-        tenantId,
-        userId,
-        'batch_error',
-        'Batch Scheduling Failed',
-        `Failed to start batch generation: ${error.message}`,
-        { batchId, error: error.message }
-      );
-    }
+    await createNotification(
+      tenantId,
+      userId,
+      'batch_started',
+      'Batch Scheduling Started',
+      `Started generating ${requests.length} AI posts for your scheduled dates.`,
+      { batchId, totalRequests: requests.length }
+    );
   }
 
   // Generate single post with AI
-  app.post("/api/ai/generate-post", authenticateClerk, async (req, res) => {
+  app.post("/api/ai/generate-post", authenticateClerk, rateLimitByTenant('ai'), async (req, res) => {
     try {
       const userId = req.user?.id;
       if (!userId) {
@@ -4414,7 +4404,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Generate multiple posts with AI (batch)
-  app.post("/api/ai/generate-posts", authenticateClerk, async (req, res) => {
+  app.post("/api/ai/generate-posts", authenticateClerk, rateLimitByTenant('ai'), async (req, res) => {
     try {
       const userId = req.user?.id;
       if (!userId) {
@@ -4515,7 +4505,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Schedule batch posts with specific dates
-  app.post("/api/posts/schedule-batch", authenticateClerk, async (req, res) => {
+  app.post("/api/posts/schedule-batch", authenticateClerk, rateLimitByTenant('ai'), async (req, res) => {
     try {
       const userId = req.user?.id;
       if (!userId) {
@@ -4768,6 +4758,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error checking stale requests:", error);
       res.status(500).json({ error: "Failed to check stale requests" });
+    }
+  });
+
+  app.get("/api/ai/queue-status", authenticateClerk, async (req, res) => {
+    try {
+      const status = await getQueueStatus();
+      res.json(status);
+    } catch (error) {
+      console.error("Error getting queue status:", error);
+      res.status(500).json({ error: "Failed to get queue status" });
     }
   });
 

@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { db } from './db';
 import { users, tenantUsers } from '@shared/schema';
 import { eq, sql } from 'drizzle-orm';
+import { cacheGet, cacheSet, cacheDel, isRedisAvailable } from './redis';
 
 if (!process.env.CLERK_SECRET_KEY) {
   throw new Error('CLERK_SECRET_KEY environment variable is required');
@@ -33,26 +34,33 @@ interface CachedClerkUser {
   cachedAt: number;
 }
 
-const CLERK_CACHE_TTL_MS = parseInt(process.env.CLERK_CACHE_TTL_MS || '60000', 10);
+const CLERK_CACHE_TTL_SECONDS = Math.ceil(parseInt(process.env.CLERK_CACHE_TTL_MS || '60000', 10) / 1000);
 const CLERK_CACHE_MAX_SIZE = parseInt(process.env.CLERK_CACHE_MAX_SIZE || '10000', 10);
-const clerkUserCache = new Map<string, CachedClerkUser>();
+const localClerkCache = new Map<string, CachedClerkUser>();
 
-function getClerkUserFromCache(userId: string): CachedClerkUser | null {
-  const cached = clerkUserCache.get(userId);
+async function getClerkUserFromCache(userId: string): Promise<CachedClerkUser | null> {
+  if (isRedisAvailable()) {
+    return await cacheGet<CachedClerkUser>(`clerk:user:${userId}`);
+  }
+  const cached = localClerkCache.get(userId);
   if (!cached) return null;
-  if (Date.now() - cached.cachedAt > CLERK_CACHE_TTL_MS) {
-    clerkUserCache.delete(userId);
+  if (Date.now() - cached.cachedAt > CLERK_CACHE_TTL_SECONDS * 1000) {
+    localClerkCache.delete(userId);
     return null;
   }
   return cached;
 }
 
-function setClerkUserInCache(userId: string, data: CachedClerkUser): void {
-  if (clerkUserCache.size >= CLERK_CACHE_MAX_SIZE) {
-    const firstKey = clerkUserCache.keys().next().value;
-    if (firstKey) clerkUserCache.delete(firstKey);
+async function setClerkUserInCache(userId: string, data: CachedClerkUser): Promise<void> {
+  if (isRedisAvailable()) {
+    await cacheSet(`clerk:user:${userId}`, data, CLERK_CACHE_TTL_SECONDS);
+    return;
   }
-  clerkUserCache.set(userId, data);
+  if (localClerkCache.size >= CLERK_CACHE_MAX_SIZE) {
+    const firstKey = localClerkCache.keys().next().value;
+    if (firstKey) localClerkCache.delete(firstKey);
+  }
+  localClerkCache.set(userId, data);
 }
 
 interface CachedDbUser {
@@ -61,30 +69,40 @@ interface CachedDbUser {
   cachedAt: number;
 }
 
-const DB_USER_CACHE_TTL_MS = parseInt(process.env.DB_USER_CACHE_TTL_MS || '30000', 10);
-const dbUserCache = new Map<string, CachedDbUser>();
+const DB_USER_CACHE_TTL_SECONDS = Math.ceil(parseInt(process.env.DB_USER_CACHE_TTL_MS || '30000', 10) / 1000);
+const localDbCache = new Map<string, CachedDbUser>();
 
-function getDbUserFromCache(userId: string): CachedDbUser | null {
-  const cached = dbUserCache.get(userId);
+async function getDbUserFromCache(userId: string): Promise<CachedDbUser | null> {
+  if (isRedisAvailable()) {
+    return await cacheGet<CachedDbUser>(`db:user:${userId}`);
+  }
+  const cached = localDbCache.get(userId);
   if (!cached) return null;
-  if (Date.now() - cached.cachedAt > DB_USER_CACHE_TTL_MS) {
-    dbUserCache.delete(userId);
+  if (Date.now() - cached.cachedAt > DB_USER_CACHE_TTL_SECONDS * 1000) {
+    localDbCache.delete(userId);
     return null;
   }
   return cached;
 }
 
-function setDbUserInCache(userId: string, data: CachedDbUser): void {
-  if (dbUserCache.size >= CLERK_CACHE_MAX_SIZE) {
-    const firstKey = dbUserCache.keys().next().value;
-    if (firstKey) dbUserCache.delete(firstKey);
+async function setDbUserInCache(userId: string, data: CachedDbUser): Promise<void> {
+  if (isRedisAvailable()) {
+    await cacheSet(`db:user:${userId}`, data, DB_USER_CACHE_TTL_SECONDS);
+    return;
   }
-  dbUserCache.set(userId, data);
+  if (localDbCache.size >= CLERK_CACHE_MAX_SIZE) {
+    const firstKey = localDbCache.keys().next().value;
+    if (firstKey) localDbCache.delete(firstKey);
+  }
+  localDbCache.set(userId, data);
 }
 
-export function invalidateUserCache(userId: string): void {
-  clerkUserCache.delete(userId);
-  dbUserCache.delete(userId);
+export async function invalidateUserCache(userId: string): Promise<void> {
+  if (isRedisAvailable()) {
+    await cacheDel(`clerk:user:${userId}`, `db:user:${userId}`);
+  }
+  localClerkCache.delete(userId);
+  localDbCache.delete(userId);
 }
 
 export async function authenticateClerk(req: Request, res: Response, next: NextFunction) {
@@ -103,7 +121,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     }
 
     const clerkUserId = payload.sub;
-    let cachedClerk = getClerkUserFromCache(clerkUserId);
+    let cachedClerk = await getClerkUserFromCache(clerkUserId);
 
     if (!cachedClerk) {
       const clerkUser = await clerk.users.getUser(clerkUserId);
@@ -125,7 +143,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
         primaryEmail: primaryEmail.emailAddress,
         cachedAt: Date.now(),
       };
-      setClerkUserInCache(clerkUserId, cachedClerk);
+      await setClerkUserInCache(clerkUserId, cachedClerk);
 
       await db.insert(users).values({
         id: cachedClerk.id,
@@ -146,7 +164,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
       });
     }
 
-    let cachedDb = getDbUserFromCache(clerkUserId);
+    let cachedDb = await getDbUserFromCache(clerkUserId);
     let tenantId: string | null;
 
     if (cachedDb) {
@@ -163,7 +181,7 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
         tenantId: firstTenantId,
         cachedAt: Date.now(),
       };
-      setDbUserInCache(clerkUserId, cachedDb);
+      await setDbUserInCache(clerkUserId, cachedDb);
       
       tenantId = currentTenantId || firstTenantId;
     }
