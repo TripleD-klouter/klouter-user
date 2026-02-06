@@ -105,6 +105,25 @@ export async function invalidateUserCache(userId: string): Promise<void> {
   localDbCache.delete(userId);
 }
 
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2, delayMs = 250): Promise<T> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      const isTransient = err?.cause?.code === '08006' ||
+        err?.cause?.code === '08003' ||
+        err?.cause?.code === '08001' ||
+        err?.message?.includes('connection failure') ||
+        err?.message?.includes('Connection terminated') ||
+        err?.cause?.message?.includes('connection failure');
+      if (!isTransient || attempt === maxRetries) throw err;
+      console.warn(`[Auth] Transient DB error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delayMs}ms...`);
+      await new Promise(r => setTimeout(r, delayMs * (attempt + 1)));
+    }
+  }
+  throw new Error('withRetry: unreachable');
+}
+
 export async function authenticateClerk(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -145,23 +164,25 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
       };
       await setClerkUserInCache(clerkUserId, cachedClerk);
 
-      await db.insert(users).values({
-        id: cachedClerk.id,
-        email: cachedClerk.primaryEmail,
-        firstName: cachedClerk.firstName || null,
-        lastName: cachedClerk.lastName || null,
-        avatarUrl: cachedClerk.imageUrl || null,
-      })
-      .onConflictDoUpdate({
-        target: users.id,
-        set: {
-          email: cachedClerk.primaryEmail,
-          firstName: cachedClerk.firstName || null,
-          lastName: cachedClerk.lastName || null,
-          avatarUrl: cachedClerk.imageUrl || null,
-          updatedAt: sql`now()`,
-        }
-      });
+      await withRetry(() =>
+        db.insert(users).values({
+          id: cachedClerk!.id,
+          email: cachedClerk!.primaryEmail,
+          firstName: cachedClerk!.firstName || null,
+          lastName: cachedClerk!.lastName || null,
+          avatarUrl: cachedClerk!.imageUrl || null,
+        })
+        .onConflictDoUpdate({
+          target: users.id,
+          set: {
+            email: cachedClerk!.primaryEmail,
+            firstName: cachedClerk!.firstName || null,
+            lastName: cachedClerk!.lastName || null,
+            avatarUrl: cachedClerk!.imageUrl || null,
+            updatedAt: sql`now()`,
+          }
+        })
+      );
     }
 
     let cachedDb = await getDbUserFromCache(clerkUserId);
@@ -170,8 +191,12 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     if (cachedDb) {
       tenantId = cachedDb.currentTenantId || cachedDb.tenantId;
     } else {
-      const dbUser = await db.select({ currentTenantId: users.currentTenantId }).from(users).where(eq(users.id, clerkUserId)).limit(1);
-      const userTenant = await db.select({ tenantId: tenantUsers.tenantId }).from(tenantUsers).where(eq(tenantUsers.userId, clerkUserId)).limit(1);
+      const [dbUser, userTenant] = await withRetry(() =>
+        Promise.all([
+          db.select({ currentTenantId: users.currentTenantId }).from(users).where(eq(users.id, clerkUserId)).limit(1),
+          db.select({ tenantId: tenantUsers.tenantId }).from(tenantUsers).where(eq(tenantUsers.userId, clerkUserId)).limit(1),
+        ])
+      );
       
       const currentTenantId = dbUser[0]?.currentTenantId || null;
       const firstTenantId = userTenant.length > 0 ? userTenant[0].tenantId : null;
@@ -186,10 +211,14 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
       tenantId = currentTenantId || firstTenantId;
     }
 
-    await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`);
-    if (tenantId) {
-      await db.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
-    }
+    await withRetry(() =>
+      Promise.resolve().then(async () => {
+        await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`);
+        if (tenantId) {
+          await db.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
+        }
+      })
+    );
     
     req.user = {
       id: cachedClerk.id,
