@@ -45,7 +45,8 @@ import { getUncachableStripeClient, getStripePublishableKey } from './stripeClie
 import { stripeService } from './stripeService';
 import { 
   authenticateClerk, 
-  authorizeUser
+  authorizeUser,
+  invalidateUserCache
 } from './clerk-auth';
 import { createClerkClient } from "@clerk/backend";
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
@@ -324,11 +325,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      // Update user's current tenant
       await db
         .update(users)
         .set({ currentTenantId: newTenant.id })
         .where(eq(users.id, req.user!.id));
+      
+      invalidateUserCache(req.user!.id);
       
       res.status(201).json(newTenant);
     } catch (error) {
@@ -1531,13 +1533,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
               // Continue even if storage cleanup fails
             }
             
-            // First, set all users' currentTenantId to null for this tenant
             await db
               .update(users)
               .set({ currentTenantId: null })
               .where(eq(users.currentTenantId, currentTenantId));
             
-            // Delete the entire tenant and all associated data
+            invalidateUserCache(userId);
             // Database cascade deletes will handle:
             // - Social accounts (via tenantId FK)
             // - Posts (via tenantId FK)
@@ -1556,8 +1557,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 eq(tenantUsers.userId, userId)
               )
             );
-            // Set user's currentTenantId to null
             await db.update(users).set({ currentTenantId: null }).where(eq(users.id, userId));
+            invalidateUserCache(userId);
           }
         } else {
           // Non-admin user: just remove them from the tenant
@@ -1567,8 +1568,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               eq(tenantUsers.userId, userId)
             )
           );
-          // Set user's currentTenantId to null
           await db.update(users).set({ currentTenantId: null }).where(eq(users.id, userId));
+          invalidateUserCache(userId);
         }
       }
       

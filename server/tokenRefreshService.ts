@@ -2,24 +2,32 @@ import { storage } from './storage';
 import { ProviderFactory } from './oauth/ProviderFactory';
 import { OAuthProvider } from './oauth/OAuthProvider';
 
+const BATCH_SIZE = parseInt(process.env.TOKEN_REFRESH_BATCH_SIZE || '50', 10);
+const BATCH_DELAY_MS = parseInt(process.env.TOKEN_REFRESH_BATCH_DELAY_MS || '2000', 10);
+const CONCURRENCY = parseInt(process.env.TOKEN_REFRESH_CONCURRENCY || '5', 10);
+
 export class TokenRefreshService {
   private isRunning = false;
   private intervalId: NodeJS.Timeout | null = null;
+  private isProcessing = false;
 
   start(intervalMinutes: number = 60) {
     if (this.isRunning) {
-      console.log('Token refresh service is already running');
+      console.log('[TokenRefresh] Service is already running');
       return;
     }
 
     this.isRunning = true;
-    console.log(`Starting token refresh service (checking every ${intervalMinutes} minutes)`);
+    console.log(`[TokenRefresh] Starting service (interval: ${intervalMinutes}m, batch: ${BATCH_SIZE}, concurrency: ${CONCURRENCY})`);
 
     this.intervalId = setInterval(async () => {
+      if (this.isProcessing) {
+        console.log('[TokenRefresh] Skipping cycle - previous run still in progress');
+        return;
+      }
       await this.refreshExpiringTokens();
     }, intervalMinutes * 60 * 1000);
 
-    // Delay initial check by 10 seconds to allow database to warm up
     setTimeout(() => {
       this.refreshExpiringTokensWithRetry(3, 5000);
     }, 10000);
@@ -50,94 +58,131 @@ export class TokenRefreshService {
       this.intervalId = null;
     }
     this.isRunning = false;
-    console.log('Token refresh service stopped');
+    this.isProcessing = false;
+    console.log('[TokenRefresh] Service stopped');
   }
 
   async refreshExpiringTokens() {
-    try {
-      console.log('Checking for tokens that need refresh...');
+    if (this.isProcessing) {
+      console.log('[TokenRefresh] Already processing, skipping');
+      return;
+    }
 
-      // Retry database query with exponential backoff for connection errors
-      let connectors: Awaited<ReturnType<typeof storage.getConnectorsNeedingRefresh>> = [];
-      let lastError: Error | null = null;
-      
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          connectors = await storage.getConnectorsNeedingRefresh(24);
-          lastError = null;
-          break;
-        } catch (error) {
-          lastError = error instanceof Error ? error : new Error(String(error));
-          const isConnectionError = lastError.message.includes('connection') || 
-                                    lastError.message.includes('08006') ||
-                                    lastError.message.includes('authentication');
-          
-          if (isConnectionError && attempt < 3) {
-            const delay = attempt * 5000; // 5s, 10s
-            console.log(`[TokenRefresh] Database connection failed, retrying in ${delay / 1000}s (attempt ${attempt}/3)`);
-            await new Promise(resolve => setTimeout(resolve, delay));
-          } else {
-            throw lastError;
-          }
-        }
-      }
+    this.isProcessing = true;
+    const startTime = Date.now();
+    let totalProcessed = 0;
+    let totalSuccess = 0;
+    let totalFailed = 0;
+
+    try {
+      let connectors = await this.fetchConnectorsWithRetry();
 
       if (connectors.length === 0) {
-        console.log('No tokens need refreshing at this time');
+        console.log('[TokenRefresh] No tokens need refreshing');
         return;
       }
 
-      console.log(`Found ${connectors.length} connectors with tokens needing refresh`);
+      console.log(`[TokenRefresh] Found ${connectors.length} connectors needing refresh`);
 
-      for (const connector of connectors) {
-        try {
-          await this.refreshConnectorToken(connector.id, connector.platform, connector.refreshToken);
-        } catch (error) {
-          console.error(`Failed to refresh token for connector ${connector.id}:`, error);
-          
-          const user = await storage.getUser(connector.userId);
-          if (user?.currentTenantId) {
-            await storage.createAuditEvent({
-              tenantId: user.currentTenantId,
-              userId: connector.userId,
-              eventType: 'token_refresh_failed',
-              resourceType: 'social_connector',
-              resourceId: connector.id,
-              metadataJson: {
-                connectorId: connector.id,
-                platform: connector.platform,
-                error: error instanceof Error ? error.message : 'Unknown error',
-              },
-            });
+      for (let batchStart = 0; batchStart < connectors.length; batchStart += BATCH_SIZE) {
+        const batch = connectors.slice(batchStart, batchStart + BATCH_SIZE);
+        const batchNum = Math.floor(batchStart / BATCH_SIZE) + 1;
+        const totalBatches = Math.ceil(connectors.length / BATCH_SIZE);
+        
+        console.log(`[TokenRefresh] Processing batch ${batchNum}/${totalBatches} (${batch.length} connectors)`);
+
+        const results = await this.processBatchWithConcurrency(batch);
+        
+        for (const result of results) {
+          totalProcessed++;
+          if (result.success) {
+            totalSuccess++;
+          } else {
+            totalFailed++;
           }
         }
-      }
 
-      console.log('Token refresh check completed');
+        if (batchStart + BATCH_SIZE < connectors.length) {
+          await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS));
+        }
+      }
     } catch (error) {
-      console.error('Error in token refresh service:', error);
+      console.error('[TokenRefresh] Critical error in refresh cycle:', error);
+    } finally {
+      this.isProcessing = false;
+      const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+      console.log(`[TokenRefresh] Cycle complete in ${duration}s: ${totalSuccess} success, ${totalFailed} failed, ${totalProcessed} total`);
     }
   }
 
-  private async refreshConnectorToken(connectorId: string, platform: string, encryptedRefreshToken: string | null) {
-    if (!encryptedRefreshToken) {
-      throw new Error('No refresh token available for connector');
+  private async fetchConnectorsWithRetry(): Promise<Awaited<ReturnType<typeof storage.getConnectorsNeedingRefresh>>> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await storage.getConnectorsNeedingRefresh(24);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        const isConnectionError = msg.includes('connection') || msg.includes('08006') || msg.includes('authentication');
+        
+        if (isConnectionError && attempt < 3) {
+          const delay = attempt * 5000;
+          console.log(`[TokenRefresh] DB connection failed, retrying in ${delay / 1000}s (attempt ${attempt}/3)`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        } else {
+          throw error;
+        }
+      }
+    }
+    return [];
+  }
+
+  private async processBatchWithConcurrency(
+    batch: Awaited<ReturnType<typeof storage.getConnectorsNeedingRefresh>>
+  ): Promise<{ connectorId: string; success: boolean; error?: string }[]> {
+    const results: { connectorId: string; success: boolean; error?: string }[] = [];
+    
+    for (let i = 0; i < batch.length; i += CONCURRENCY) {
+      const chunk = batch.slice(i, i + CONCURRENCY);
+      
+      const chunkResults = await Promise.allSettled(
+        chunk.map(connector => this.refreshSingleConnector(connector))
+      );
+
+      for (let j = 0; j < chunkResults.length; j++) {
+        const result = chunkResults[j];
+        const connector = chunk[j];
+        
+        if (result.status === 'fulfilled') {
+          results.push({ connectorId: connector.id, success: true });
+        } else {
+          const errorMsg = result.reason instanceof Error ? result.reason.message : String(result.reason);
+          results.push({ connectorId: connector.id, success: false, error: errorMsg });
+          
+          await this.logRefreshFailure(connector, errorMsg).catch(() => {});
+        }
+      }
     }
 
-    const provider = ProviderFactory.getProvider(platform as 'linkedin' | 'twitter' | 'facebook' | 'instagram');
+    return results;
+  }
+
+  private async refreshSingleConnector(connector: { id: string; platform: string; refreshToken: string | null; userId: string }) {
+    if (!connector.refreshToken) {
+      throw new Error('No refresh token available');
+    }
+
+    const provider = ProviderFactory.getProvider(connector.platform as 'linkedin' | 'twitter' | 'facebook' | 'instagram');
     if (!provider) {
-      throw new Error(`No provider found for platform: ${platform}`);
+      throw new Error(`No provider for platform: ${connector.platform}`);
     }
 
     if (!('refreshAccessToken' in provider)) {
-      throw new Error(`Provider ${platform} does not support token refresh`);
+      throw new Error(`Provider ${connector.platform} does not support token refresh`);
     }
 
-    const decryptedRefreshToken = (provider as OAuthProvider).decryptToken(encryptedRefreshToken);
+    const decryptedRefreshToken = (provider as OAuthProvider).decryptToken(connector.refreshToken);
     
-    // Skip migrated placeholder tokens (requires reconnection)
     if (decryptedRefreshToken === 'MIGRATED_PLACEHOLDER_NO_TOKEN') {
-      throw new Error('Connector has placeholder token from migration - requires reconnection');
+      throw new Error('Placeholder token from migration - requires reconnection');
     }
 
     const newTokens = await (provider as any).refreshAccessToken(decryptedRefreshToken);
@@ -151,14 +196,17 @@ export class TokenRefreshService {
     expiresAt.setSeconds(expiresAt.getSeconds() + newTokens.expires_in);
 
     await storage.updateConnectorTokens(
-      connectorId,
+      connector.id,
       encryptedAccessToken,
-      encryptedNewRefreshToken || encryptedRefreshToken,
+      encryptedNewRefreshToken || connector.refreshToken,
       expiresAt
     );
 
-    const connector = await storage.getConnector(connectorId);
-    if (connector) {
+    await this.logRefreshSuccess(connector, expiresAt).catch(() => {});
+  }
+
+  private async logRefreshSuccess(connector: { id: string; platform: string; userId: string }, expiresAt: Date) {
+    try {
       const user = await storage.getUser(connector.userId);
       if (user?.currentTenantId) {
         await storage.createAuditEvent({
@@ -166,16 +214,40 @@ export class TokenRefreshService {
           userId: connector.userId,
           eventType: 'token_refreshed',
           resourceType: 'social_connector',
-          resourceId: connectorId,
+          resourceId: connector.id,
           metadataJson: {
-            platform,
+            platform: connector.platform,
             expiresAt: expiresAt.toISOString(),
           },
         });
       }
+    } catch (e) {
+      // Non-critical: don't let audit logging failure affect refresh
     }
+  }
 
-    console.log(`Successfully refreshed token for connector ${connectorId} (${platform})`);
+  private async logRefreshFailure(connector: { id: string; platform: string; userId: string }, errorMsg: string) {
+    try {
+      console.error(`[TokenRefresh] Failed connector ${connector.id} (${connector.platform}): ${errorMsg}`);
+      
+      const user = await storage.getUser(connector.userId);
+      if (user?.currentTenantId) {
+        await storage.createAuditEvent({
+          tenantId: user.currentTenantId,
+          userId: connector.userId,
+          eventType: 'token_refresh_failed',
+          resourceType: 'social_connector',
+          resourceId: connector.id,
+          metadataJson: {
+            connectorId: connector.id,
+            platform: connector.platform,
+            error: errorMsg,
+          },
+        });
+      }
+    } catch (e) {
+      // Non-critical
+    }
   }
 }
 
