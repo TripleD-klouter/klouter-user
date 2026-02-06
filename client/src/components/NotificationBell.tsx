@@ -90,6 +90,19 @@ export function NotificationBell() {
               });
             }
           }
+
+          if (data.type === 'content_request_update') {
+            queryClient.invalidateQueries({ queryKey: ['/api/content-requests/active'] });
+            queryClient.invalidateQueries({ queryKey: ['/api/content-requests'] });
+            if (data.data?.status === 'completed' || data.data?.status === 'approved') {
+              queryClient.invalidateQueries({
+                predicate: (query) => {
+                  const key = query.queryKey[0];
+                  return typeof key === 'string' && (key.startsWith('/api/posts') || key.startsWith('/api/post-approvals'));
+                },
+              });
+            }
+          }
         } catch {}
       };
 

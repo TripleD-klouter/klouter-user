@@ -105,6 +105,23 @@ export function broadcastTenantEvent(
   }
 }
 
+export function broadcastContentRequestUpdate(
+  tenantId: string,
+  update: {
+    requestId: string;
+    batchId?: string | null;
+    status: string;
+    progressDetail?: string | null;
+    completedCount?: number;
+    totalCount?: number;
+  }
+): void {
+  broadcastTenantEvent(tenantId, {
+    type: 'content_request_update',
+    data: update,
+  });
+}
+
 function startHeartbeat(): void {
   heartbeatTimer = setInterval(() => {
     const now = Date.now();

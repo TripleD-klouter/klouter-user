@@ -30,7 +30,9 @@ klouter.ai is a comprehensive social media management platform for businesses to
 - **Agentic AI Learning System**: Tracks post performance (engagement, reach) to provide insights and improve AI content generation, with anonymized cross-tenant learning.
 - **Brand Profile System**: Comprehensive brand profile management, including automated website analysis using Firecrawl for extracting brand voice, tone, and audience.
 - **GDPR-Compliant Account Management**: Features for data export, multi-stage account deletion, and Clerk organization management.
-- **Real-Time Notification System**: Server-side SSE fan-out for real-time notifications with polling fallback, replacing per-user Supabase real-time subscriptions. Strict tenant and user isolation.
+- **Real-Time Notification System**: Server-side SSE fan-out for real-time notifications with polling fallback, replacing per-user Supabase real-time subscriptions. Strict tenant and user isolation. SSE also broadcasts `content_request_update` events for live AI generation progress.
+- **Activity Tracker**: Persistent header component (`ActivityTracker.tsx`) showing active N8N content generation jobs with live progress, adaptive polling (5s active / 30s idle), and SSE-driven instant updates. Groups batch requests with progress bars.
+- **Paginated Lists**: Post History and Approval Queue use server-side pagination (20 items/page) with improved skeleton loading states and in-page navigation controls.
 - **Batch Post Scheduling System**: Calendar-based scheduling with presets, enabling creation of multiple content requests grouped by a `batchId`.
 - **Approval Workflow**: Posts can require approval based on tenant settings before being published.
 - **Scalability Optimizations**: Database indexes, configurable connection pooling, Redis-backed caching for Clerk API and DB lookups, and a token refresh service with Redis for distributed locks.

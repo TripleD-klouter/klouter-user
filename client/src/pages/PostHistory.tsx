@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -18,9 +19,12 @@ import {
   Search,
   BarChart3,
   Sparkles,
-  Filter
+  Filter,
+  Loader2,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { useUser } from "@clerk/clerk-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -46,16 +50,30 @@ interface Post {
   createdAt: string;
 }
 
+interface PaginatedPostsResponse {
+  posts: Post[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export default function PostHistory() {
   const { user } = useUser();
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [platformFilter, setPlatformFilter] = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("all"); // all, manual, ai
-  const [ownerFilter, setOwnerFilter] = useState<"all" | "my">("all"); // all, my
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [ownerFilter, setOwnerFilter] = useState<"all" | "my">("all");
   const [selectedPost, setSelectedPost] = useState<PostType | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 20;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [ownerFilter]);
 
   const handlePostClick = (post: Post) => {
     setSelectedPost(post as unknown as PostType);
@@ -68,17 +86,14 @@ export default function PostHistory() {
       description: "This post's successful pattern has been saved. Use it to guide your next AI-generated content!",
     });
     setModalOpen(false);
-    // TODO: Implement actual pattern reuse logic - could save to localStorage or send to AI context
   };
 
-  // Fetch posts with owner filter
-  const { data: postsData, isLoading } = useQuery<{ posts: Post[] }>({
-    queryKey: [`/api/posts?owner=${ownerFilter}`],
+  const { data: postsData, isLoading, isFetching } = useQuery<PaginatedPostsResponse>({
+    queryKey: [`/api/posts?owner=${ownerFilter}&page=${currentPage}&limit=${pageSize}`],
   });
 
   const posts = postsData?.posts || [];
 
-  // Filter posts (owner filter is done server-side)
   const filteredPosts = posts.filter(post => {
     const matchesSearch = post.content.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === "all" || post.status === statusFilter;
@@ -91,8 +106,7 @@ export default function PostHistory() {
     return matchesSearch && matchesStatus && matchesPlatform && matchesSource;
   });
 
-  // Calculate stats
-  const totalPosts = filteredPosts.length;
+  const totalPosts = postsData?.total ?? filteredPosts.length;
   const publishedPosts = filteredPosts.filter(p => p.status === "published").length;
   const avgScore = filteredPosts.length > 0
     ? filteredPosts.reduce((sum, p) => sum + parseFloat(p.performanceScore || '0'), 0) / filteredPosts.length
@@ -142,21 +156,78 @@ export default function PostHistory() {
 
   if (isLoading) {
     return (
-      <div className="container mx-auto p-6 space-y-6">
-        <div className="flex items-center justify-between">
+      <div className="container mx-auto p-6">
+        <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
           <div>
-            <h1 className="text-3xl font-bold" data-testid="heading-post-history">Post History</h1>
-            <p className="text-muted-foreground">View all your posts and their performance</p>
+            <Skeleton className="h-9 w-48 mb-2" />
+            <Skeleton className="h-5 w-72" />
           </div>
+          <Skeleton className="h-10 w-52 rounded-lg" />
         </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          {[1, 2, 3].map(i => (
-            <Card key={i}>
-              <CardHeader className="animate-pulse">
-                <div className="h-4 bg-muted rounded w-1/2"></div>
+
+        <div className="grid gap-6 lg:grid-cols-[1fr_350px]">
+          <div className="space-y-6">
+            <div className="grid gap-4 md:grid-cols-3">
+              {[1, 2, 3].map(i => (
+                <Card key={i}>
+                  <CardHeader className="flex flex-row items-center justify-between gap-1 space-y-0 pb-2">
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-4 w-4 rounded" />
+                  </CardHeader>
+                  <CardContent>
+                    <Skeleton className="h-8 w-16 mb-1" />
+                    <Skeleton className="h-3 w-20" />
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            <Card>
+              <CardHeader>
+                <Skeleton className="h-6 w-24" />
               </CardHeader>
+              <CardContent>
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                  {[1, 2, 3, 4].map(i => (
+                    <Skeleton key={i} className="h-9 w-full rounded-md" />
+                  ))}
+                </div>
+              </CardContent>
             </Card>
-          ))}
+
+            <div className="space-y-4">
+              {[1, 2, 3, 4, 5, 6].map(i => (
+                <Card key={i}>
+                  <CardHeader>
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex-1 min-w-0 space-y-3">
+                        <Skeleton className="h-5 w-3/4" />
+                        <div className="flex flex-wrap gap-2">
+                          <Skeleton className="h-5 w-16 rounded-full" />
+                          <Skeleton className="h-5 w-20 rounded-full" />
+                          <Skeleton className="h-5 w-14 rounded-full" />
+                        </div>
+                      </div>
+                      <div className="text-right space-y-1">
+                        <Skeleton className="h-8 w-10 ml-auto" />
+                        <Skeleton className="h-3 w-10 ml-auto" />
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex flex-wrap gap-4">
+                      <Skeleton className="h-4 w-28" />
+                      <Skeleton className="h-4 w-36" />
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <Skeleton className="h-96 w-full rounded-lg" />
+          </div>
         </div>
       </div>
     );
@@ -164,8 +235,7 @@ export default function PostHistory() {
 
   return (
     <div className="container mx-auto p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
         <div>
           <h1 className="text-3xl font-bold" data-testid="heading-post-history">Post History</h1>
           <p className="text-muted-foreground">View all your posts and their performance</p>
@@ -183,13 +253,11 @@ export default function PostHistory() {
         </Tabs>
       </div>
 
-      {/* Main Layout: Content + Sidebar */}
       <div className="grid gap-6 lg:grid-cols-[1fr_350px]">
         <div className="space-y-6">
-          {/* Stats Dashboard */}
           <div className="grid gap-4 md:grid-cols-3">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <CardHeader className="flex flex-row items-center justify-between gap-1 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Posts</CardTitle>
             <BarChart3 className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
@@ -202,7 +270,7 @@ export default function PostHistory() {
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <CardHeader className="flex flex-row items-center justify-between gap-1 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Avg Performance</CardTitle>
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
@@ -217,7 +285,7 @@ export default function PostHistory() {
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <CardHeader className="flex flex-row items-center justify-between gap-1 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">AI Generated</CardTitle>
             <Sparkles className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
@@ -232,7 +300,6 @@ export default function PostHistory() {
         </Card>
           </div>
 
-          {/* Filters */}
           <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -293,8 +360,14 @@ export default function PostHistory() {
         </CardContent>
           </Card>
 
-          {/* Posts List */}
-          <div className="space-y-4">
+          <div className="space-y-4 relative">
+        {isFetching && !isLoading && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground pb-2">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading posts...</span>
+          </div>
+        )}
+
         {filteredPosts.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12">
@@ -378,16 +451,45 @@ export default function PostHistory() {
             </Card>
           ))
         )}
+
+        {postsData && postsData.totalPages > 1 && (
+          <div className="flex items-center justify-between gap-4 pt-4 flex-wrap">
+            <p className="text-sm text-muted-foreground">
+              Showing {((currentPage - 1) * pageSize) + 1}-{Math.min(currentPage * pageSize, postsData.total)} of {postsData.total} posts
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1 || isFetching}
+              >
+                <ChevronLeft className="h-4 w-4 mr-1" />
+                Previous
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                Page {currentPage} of {postsData.totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage(p => Math.min(postsData.totalPages, p + 1))}
+                disabled={currentPage === postsData.totalPages || isFetching}
+              >
+                Next
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            </div>
+          </div>
+        )}
           </div>
         </div>
 
-        {/* Industry Insights Sidebar */}
         <div className="lg:sticky lg:top-6 lg:self-start">
           <IndustryInsights />
         </div>
       </div>
 
-      {/* Post Detail Modal */}
       <PostDetailModal
         post={selectedPost}
         open={modalOpen}

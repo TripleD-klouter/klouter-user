@@ -64,7 +64,7 @@ import {
 } from './services/dataAnonymization';
 import { rateLimit, rateLimitByTenant } from './rateLimiter';
 import { enqueueWebhookJob, getQueueStatus } from './webhookQueue';
-import { addSSEClient, broadcastNotification, getSSEStats } from './notificationSSE';
+import { addSSEClient, broadcastNotification, broadcastContentRequestUpdate, getSSEStats } from './notificationSSE';
 
 // Initialize Clerk client for server-side operations
 const clerkClient = createClerkClient({ 
@@ -2178,24 +2178,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const tenantId = user[0].currentTenantId;
-      const { owner } = req.query; // 'all' or 'my'
+      const { owner } = req.query;
 
-      // Build query conditions
+      const page = Math.max(1, parseInt(req.query.page as string) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
+      const offset = (page - 1) * limit;
+
       const conditions = [eq(posts.tenantId, tenantId)];
       
-      // If owner filter is 'my', only show current user's posts
       if (owner === 'my') {
         conditions.push(eq(posts.userId, userId));
       }
 
-      const allPosts = await db
-        .select()
-        .from(posts)
-        .where(and(...conditions))
-        .orderBy(sql`${posts.createdAt} DESC`)
-        .limit(500);
+      const whereClause = and(...conditions);
 
-      res.json({ posts: allPosts });
+      const [countResult, allPosts] = await Promise.all([
+        db.select({ count: sql<number>`count(*)` }).from(posts).where(whereClause),
+        db.select().from(posts).where(whereClause).orderBy(sql`${posts.createdAt} DESC`).limit(limit).offset(offset),
+      ]);
+
+      const total = Number(countResult[0]?.count || 0);
+
+      res.json({ posts: allPosts, total, page, limit, totalPages: Math.ceil(total / limit) });
     } catch (error) {
       console.error("Error fetching posts:", error);
       res.status(500).json({ error: "Failed to fetch posts" });
@@ -2546,6 +2550,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return { createdPosts };
         });
 
+        broadcastContentRequestUpdate(tenantId, {
+          requestId: request.id,
+          batchId: request.batchId ?? null,
+          status: 'approved',
+        });
+
         return res.json({
           success: true,
           autoApproved: true,
@@ -2597,6 +2607,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return { createdApprovals };
         });
 
+        broadcastContentRequestUpdate(tenantId, {
+          requestId: request.id,
+          batchId: request.batchId ?? null,
+          status: 'pending_approval',
+        });
+
         return res.json({
           success: true,
           autoApproved: false,
@@ -2624,33 +2640,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { status } = req.query;
       
-      // Use tenantId from auth middleware (already resolved, avoids extra query)
       const tenantId = req.user?.tenantId;
       if (!tenantId) {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
+
+      const page = Math.max(1, parseInt(req.query.page as string) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
+      const offset = (page - 1) * limit;
       
-      // Build query with tenant isolation and optional status filter
       const whereConditions = status && typeof status === 'string'
         ? and(
             eq(postApprovals.tenantId, tenantId),
             eq(postApprovals.approvalStatus, status)
           )
         : eq(postApprovals.tenantId, tenantId);
+
+      const [totalResult, rawApprovals] = await Promise.all([
+        db.select({ count: sql<number>`count(*)` }).from(postApprovals).where(whereConditions),
+        db
+          .select({
+            approval: postApprovals,
+            user: users,
+            profile: socialProfiles,
+          })
+          .from(postApprovals)
+          .leftJoin(users, eq(postApprovals.userId, users.id))
+          .leftJoin(socialProfiles, eq(postApprovals.profileId, socialProfiles.id))
+          .where(whereConditions)
+          .orderBy(sql`${postApprovals.createdAt} DESC`)
+          .limit(limit)
+          .offset(offset),
+      ]);
+
+      const total = Number(totalResult[0]?.count || 0);
       
-      const rawApprovals = await db
-        .select({
-          approval: postApprovals,
-          user: users,
-          profile: socialProfiles,
-        })
-        .from(postApprovals)
-        .leftJoin(users, eq(postApprovals.userId, users.id))
-        .leftJoin(socialProfiles, eq(postApprovals.profileId, socialProfiles.id))
-        .where(whereConditions)
-        .orderBy(sql`${postApprovals.createdAt} DESC`);
-      
-      // Fetch all profiles for profileIds arrays
       const allProfileIds = rawApprovals
         .flatMap(a => a.approval.profileIds || [])
         .filter((id, idx, arr) => arr.indexOf(id) === idx);
@@ -2664,16 +2688,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         profilesMap = Object.fromEntries(profiles.map(p => [p.id, p]));
       }
       
-      // Enrich approvals with profiles array
       const approvals = rawApprovals.map(a => ({
         ...a,
         profiles: (a.approval.profileIds || []).map(id => profilesMap[id]).filter(Boolean),
       }));
       
-      // Get pending count efficiently (only if not already filtered by status)
       let pendingCount = 0;
       if (status === 'pending_approval') {
-        pendingCount = approvals.length;
+        pendingCount = total;
       } else {
         const countResult = await db
           .select({ count: sql<number>`count(*)` })
@@ -2685,7 +2707,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         pendingCount = Number(countResult[0]?.count || 0);
       }
       
-      res.json({ approvals, pendingCount });
+      res.json({ approvals, pendingCount, total, page, limit, totalPages: Math.ceil(total / limit) });
     } catch (error) {
       console.error("Error fetching post approvals:", error);
       res.status(500).json({ error: "Failed to fetch post approvals" });
@@ -4368,6 +4390,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         status: "pending",
       });
 
+      broadcastContentRequestUpdate(tenantId, {
+        requestId: contentRequest.id,
+        batchId: null,
+        status: 'pending',
+      });
+
       // Call n8n webhook asynchronously (fire-and-forget)
       const n8nWebhookUrl = process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST;
       
@@ -4471,6 +4499,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           },
         },
         status: "pending",
+      });
+
+      broadcastContentRequestUpdate(tenantId, {
+        requestId: contentRequest.id,
+        batchId: null,
+        status: 'pending',
+        totalCount: postsCount,
       });
 
       // Call n8n webhook asynchronously (fire-and-forget)
@@ -4637,6 +4672,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         );
       }
 
+      for (const cr of contentRequests) {
+        broadcastContentRequestUpdate(tenantId, {
+          requestId: cr.requestId,
+          batchId,
+          status: 'pending',
+          totalCount: contentRequests.length,
+        });
+      }
+
       // Return immediately with batch info
       res.json({
         batchId,
@@ -4650,6 +4694,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error scheduling batch posts:", error);
       res.status(500).json({ error: "Failed to schedule batch posts" });
+    }
+  });
+
+  app.get("/api/content-requests/active", authenticateClerk, async (req, res) => {
+    try {
+      const tenantId = req.user?.tenantId;
+      if (!tenantId) {
+        return res.status(400).json({ error: "User must be associated with a tenant" });
+      }
+
+      const activeRequests = await db
+        .select()
+        .from(contentRequests)
+        .where(and(
+          eq(contentRequests.tenantId, tenantId),
+          sql`${contentRequests.status} IN ('pending', 'processing')`
+        ))
+        .orderBy(sql`${contentRequests.createdAt} DESC`);
+
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+      const recentlyCompleted = await db
+        .select()
+        .from(contentRequests)
+        .where(and(
+          eq(contentRequests.tenantId, tenantId),
+          sql`${contentRequests.status} IN ('completed', 'failed')`,
+          sql`${contentRequests.completedAt} > ${fiveMinutesAgo.toISOString()}`
+        ))
+        .orderBy(sql`${contentRequests.completedAt} DESC`)
+        .limit(10);
+
+      res.json({
+        activeRequests,
+        recentlyCompleted,
+        hasActive: activeRequests.length > 0
+      });
+    } catch (error) {
+      console.error("Error fetching active content requests:", error);
+      res.status(500).json({ error: "Failed to fetch active content requests" });
     }
   });
 
@@ -4734,6 +4817,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (request.batchId) {
           batchIds.add(request.batchId);
         }
+
+        broadcastContentRequestUpdate(tenantId, {
+          requestId: request.id,
+          batchId: request.batchId ?? null,
+          status: 'failed',
+          progressDetail: 'Request timed out - N8N workflow may have failed',
+        });
       }
 
       // Create notification for each affected batch

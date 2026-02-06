@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Linkedin, Twitter, Instagram, Facebook, Video, MessageCircle, CheckCircle, XCircle, Edit, Trash2, Clock, Eye, Users, Loader2 } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/lib/supabase";
 import { format } from "date-fns";
 
 interface SocialProfile {
@@ -127,6 +126,8 @@ export default function ApprovalQueue() {
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
   const [bulkProfileDialogOpen, setBulkProfileDialogOpen] = useState(false);
   const [bulkProfileIds, setBulkProfileIds] = useState<string[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 20;
   const { toast } = useToast();
 
   // Fetch connected profiles when edit dialog or bulk dialog is open (lazy load)
@@ -140,6 +141,7 @@ export default function ApprovalQueue() {
   const handleTabChange = (value: string) => {
     setSelectedTab(value);
     setSelectedApprovalIds([]);
+    setCurrentPage(1);
   };
 
   // Toggle selection of an approval
@@ -170,58 +172,22 @@ export default function ApprovalQueue() {
     );
   };
 
-  const { data: approvalsData, isLoading } = useQuery<{ approvals: Approval[]; pendingCount: number }>({
+  const { data: approvalsData, isLoading, isFetching } = useQuery<{ 
+    approvals: Approval[]; 
+    pendingCount: number;
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>({
     queryKey: selectedTab !== 'all' 
-      ? [`/api/post-approvals?status=${selectedTab}`]
-      : ['/api/post-approvals'],
+      ? [`/api/post-approvals?status=${selectedTab}&page=${currentPage}&limit=${pageSize}`]
+      : [`/api/post-approvals?page=${currentPage}&limit=${pageSize}`],
   });
 
   const approvals = approvalsData?.approvals || [];
   const pendingCount = approvalsData?.pendingCount || 0;
   const pendingApprovals = approvals.filter(a => a.approval.approvalStatus === 'pending_approval');
-
-  // Defer real-time subscription to not block initial render
-  useEffect(() => {
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let timeoutId: ReturnType<typeof setTimeout>;
-
-    // Delay subscription setup to prioritize initial data load
-    timeoutId = setTimeout(() => {
-      try {
-        channel = supabase
-          .channel('post_approvals_changes')
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'post_approvals',
-            },
-            (payload) => {
-              console.log('Approval change received:', payload);
-              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-              queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
-            }
-          )
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              console.log('Successfully subscribed to post_approvals changes');
-            } else if (status === 'CHANNEL_ERROR') {
-              console.error('Error subscribing to post_approvals channel');
-            }
-          });
-      } catch (error) {
-        console.error('Supabase subscription error:', error);
-      }
-    }, 2000); // 2 second delay
-
-    return () => {
-      clearTimeout(timeoutId);
-      if (channel) {
-        supabase.removeChannel(channel);
-      }
-    };
-  }, []);
 
   const approveMutation = useMutation({
     mutationFn: (approvalId: string) =>
@@ -596,20 +562,45 @@ export default function ApprovalQueue() {
   const renderContent = () => {
     if (isLoading) {
       return (
-        <div className="flex flex-col items-center justify-center py-16" data-testid="loading-state">
-          <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-          <p className="text-lg font-medium">Loading approval queue...</p>
-          <p className="text-sm text-muted-foreground mt-1">Fetching your posts for review</p>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 mt-8 w-full">
+        <div className="flex-1 space-y-6 p-4 md:p-8 pt-6" data-testid="loading-state">
+          <div className="flex items-center justify-between">
+            <div>
+              <Skeleton className="h-8 w-48 mb-2" />
+              <Skeleton className="h-4 w-72" />
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <Skeleton className="h-9 w-24" />
+            <Skeleton className="h-9 w-24" />
+            <Skeleton className="h-9 w-24" />
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <Card key={i}>
-                <CardHeader>
-                  <Skeleton className="h-4 w-3/4" />
-                  <Skeleton className="h-3 w-1/2" />
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-1">
+                      <Skeleton className="h-5 w-5 rounded-full" />
+                      <div className="flex-1">
+                        <Skeleton className="h-4 w-32 mb-1" />
+                        <Skeleton className="h-3 w-20" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-5 w-16" />
+                  </div>
                 </CardHeader>
-                <CardContent>
-                  <Skeleton className="h-20 w-full" />
+                <CardContent className="pb-3">
+                  <Skeleton className="h-3 w-full mb-2" />
+                  <Skeleton className="h-3 w-full mb-2" />
+                  <Skeleton className="h-3 w-3/4" />
                 </CardContent>
+                <CardFooter className="flex gap-2">
+                  <Skeleton className="h-8 w-20" />
+                  <Skeleton className="h-8 w-20" />
+                  <Skeleton className="h-8 w-16" />
+                </CardFooter>
               </Card>
             ))}
           </div>
@@ -635,9 +626,47 @@ export default function ApprovalQueue() {
     }
 
     return (
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {approvals.map(renderApprovalCard)}
-      </div>
+      <>
+        {isFetching && !isLoading && (
+          <div className="flex items-center justify-center py-2">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" />
+            <span className="text-sm text-muted-foreground ml-2">Updating...</span>
+          </div>
+        )}
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {approvals.map(renderApprovalCard)}
+        </div>
+        {approvalsData && approvalsData.totalPages > 1 && (
+          <div className="flex items-center justify-between gap-4 pt-4">
+            <p className="text-sm text-muted-foreground">
+              Showing {((currentPage - 1) * pageSize) + 1}-{Math.min(currentPage * pageSize, approvalsData.total)} of {approvalsData.total} items
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1 || isFetching}
+                data-testid="button-prev-page"
+              >
+                Previous
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                Page {currentPage} of {approvalsData.totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage(p => Math.min(approvalsData.totalPages, p + 1))}
+                disabled={currentPage === approvalsData.totalPages || isFetching}
+                data-testid="button-next-page"
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
+      </>
     );
   };
 
