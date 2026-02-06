@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent } from "@/components/ui/card";
+import { MultiSelectCalendar } from "@/components/MultiSelectCalendar";
 import {
   Calendar as CalendarIcon,
   Sparkles,
@@ -301,19 +301,15 @@ export function ScheduleBatchDialog({ open, onOpenChange, onSchedule, isScheduli
               Close
             </Button>
           </div>
-          <div className="flex justify-center">
-            <Calendar
-              mode="multiple"
-              selected={selectedDates}
-              onSelect={(dates) => {
-                setActivePreset(null);
-                setSelectedDates(dates || []);
-              }}
-              disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
-              className="rounded-md border"
-              data-testid="calendar-date-picker"
-            />
-          </div>
+          <MultiSelectCalendar
+            selected={selectedDates}
+            onSelect={(dates) => {
+              setActivePreset(null);
+              setSelectedDates(dates);
+            }}
+            disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
+            className="rounded-md border p-3"
+          />
         </div>
       )}
 
