@@ -303,7 +303,7 @@ export default function ApprovalQueue() {
     mutationFn: async (approvalIds: string[]) => {
       // Single bulk delete request instead of one-by-one
       const response = await apiRequest('POST', '/api/post-approvals/bulk-delete', { approvalIds });
-      return response;
+      return await response.json();
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });

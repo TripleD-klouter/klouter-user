@@ -1242,7 +1242,7 @@ function ApprovalsTab() {
   const bulkDeleteMutation = useMutation({
     mutationFn: async (approvalIds: string[]) => {
       const response = await apiRequest('POST', '/api/post-approvals/bulk-delete', { approvalIds });
-      return response;
+      return await response.json();
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
