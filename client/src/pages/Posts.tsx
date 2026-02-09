@@ -1129,12 +1129,20 @@ function ApprovalsTab() {
   const pendingCount = approvalsData?.pendingCount || 0;
   const pendingApprovals = approvals.filter(a => a.approval.approvalStatus === 'pending_approval');
 
+  const invalidateApprovals = () => {
+    queryClient.invalidateQueries({
+      predicate: (query) => {
+        const key = query.queryKey[0];
+        return typeof key === 'string' && key.startsWith('/api/post-approvals');
+      },
+    });
+  };
+
   const approveMutation = useMutation({
     mutationFn: (approvalId: string) =>
       apiRequest('PATCH', `/api/post-approvals/${approvalId}/approve`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
+      invalidateApprovals();
       toast({
         title: "Post approved",
         description: "The post has been approved and created successfully.",
@@ -1153,8 +1161,7 @@ function ApprovalsTab() {
     mutationFn: ({ approvalId, reason }: { approvalId: string; reason: string }) =>
       apiRequest('PATCH', `/api/post-approvals/${approvalId}/reject`, { reason }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
+      invalidateApprovals();
       setRejectingApproval(null);
       setRejectionReason("");
       toast({
@@ -1175,7 +1182,7 @@ function ApprovalsTab() {
     mutationFn: ({ approvalId, content, profileIds }: { approvalId: string; content: string; profileIds?: string[] }) =>
       apiRequest('PATCH', `/api/post-approvals/${approvalId}`, { content, profileIds }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      invalidateApprovals();
       setEditingApproval(null);
       setEditedContent("");
       setEditedProfileIds([]);
@@ -1197,8 +1204,7 @@ function ApprovalsTab() {
     mutationFn: (approvalId: string) =>
       apiRequest('DELETE', `/api/post-approvals/${approvalId}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
+      invalidateApprovals();
       toast({
         title: "Approval deleted",
         description: "The approval has been removed.",
@@ -1221,7 +1227,7 @@ function ApprovalsTab() {
       return results;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
+      invalidateApprovals();
       setBulkProfileDialogOpen(false);
       setSelectedApprovalIds([]);
       setBulkProfileIds([]);
@@ -1245,8 +1251,7 @@ function ApprovalsTab() {
       return await response.json();
     },
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/post-approvals/count'] });
+      invalidateApprovals();
       setSelectedApprovalIds([]);
       toast({
         title: "Posts deleted",
