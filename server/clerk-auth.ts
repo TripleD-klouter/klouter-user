@@ -110,14 +110,19 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2, delayMs = 250)
     try {
       return await fn();
     } catch (err: any) {
-      const isTransient = err?.cause?.code === '08006' ||
-        err?.cause?.code === '08003' ||
-        err?.cause?.code === '08001' ||
+      const dbCode = err?.cause?.code;
+      const isTransientDb = dbCode === '08006' || dbCode === '08003' || dbCode === '08001' ||
         err?.message?.includes('connection failure') ||
         err?.message?.includes('Connection terminated') ||
         err?.cause?.message?.includes('connection failure');
+      const isTransientNetwork = err?.message?.includes('fetch failed') ||
+        err?.errors?.[0]?.message === 'fetch failed' ||
+        err?.message?.includes('ECONNRESET') ||
+        err?.message?.includes('ETIMEDOUT');
+      const isTransient = isTransientDb || isTransientNetwork;
       if (!isTransient || attempt === maxRetries) throw err;
-      console.warn(`[Auth] Transient DB error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delayMs}ms...`);
+      const label = isTransientDb ? 'DB' : 'network';
+      console.warn(`[Auth] Transient ${label} error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delayMs * (attempt + 1)}ms...`);
       await new Promise(r => setTimeout(r, delayMs * (attempt + 1)));
     }
   }
@@ -143,7 +148,11 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     let cachedClerk = await getClerkUserFromCache(clerkUserId);
 
     if (!cachedClerk) {
-      const clerkUser = await clerk.users.getUser(clerkUserId);
+      const clerkUser = await withRetry(
+        () => clerk.users.getUser(clerkUserId),
+        2,
+        300
+      );
       
       if (!clerkUser) {
         return res.status(403).json({ error: 'User not found' });

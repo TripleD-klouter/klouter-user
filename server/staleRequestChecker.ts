@@ -10,6 +10,24 @@ const LOCK_KEY = 'lock:stale_request_checker';
 
 let checkTimer: NodeJS.Timeout | null = null;
 
+async function withDbRetry<T>(fn: () => Promise<T>, maxRetries = 2, delayMs = 500): Promise<T> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      const code = err?.cause?.code || err?.code;
+      const isTransient = code === '08006' || code === '08003' || code === '08001' ||
+        err?.message?.includes('connection failure') ||
+        err?.cause?.message?.includes('connection failure') ||
+        err?.message?.includes('Connection terminated');
+      if (!isTransient || attempt === maxRetries) throw err;
+      console.warn(`[StaleChecker] Transient DB error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delayMs * (attempt + 1)}ms...`);
+      await new Promise(r => setTimeout(r, delayMs * (attempt + 1)));
+    }
+  }
+  throw new Error('withDbRetry: unreachable');
+}
+
 async function checkStaleRequests(): Promise<{ markedAsFailed: number }> {
   const lockValue = await acquireLock(LOCK_KEY, 60);
   if (!lockValue) {
@@ -19,18 +37,20 @@ async function checkStaleRequests(): Promise<{ markedAsFailed: number }> {
   try {
     const cutoff = new Date(Date.now() - STALE_TIMEOUT_MINUTES * 60 * 1000);
 
-    const staleRequests = await db
-      .select()
-      .from(contentRequests)
-      .where(
-        and(
-          or(
-            eq(contentRequests.status, 'pending'),
-            eq(contentRequests.status, 'processing')
-          ),
-          lt(contentRequests.createdAt, cutoff)
+    const staleRequests = await withDbRetry(() =>
+      db
+        .select()
+        .from(contentRequests)
+        .where(
+          and(
+            or(
+              eq(contentRequests.status, 'pending'),
+              eq(contentRequests.status, 'processing')
+            ),
+            lt(contentRequests.createdAt, cutoff)
+          )
         )
-      );
+    );
 
     if (staleRequests.length === 0) {
       return { markedAsFailed: 0 };
