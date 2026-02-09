@@ -1,5 +1,6 @@
 import { DashboardStats } from "@/components/DashboardStats";
 import { BatchStatusTracker } from "@/components/BatchStatusTracker";
+import { SetupChecklist } from "@/components/SetupChecklist";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@clerk/clerk-react";
 
@@ -31,7 +32,10 @@ export default function Dashboard() {
         </p>
       </div>
       
-      {/* Show batch status tracker prominently if there are active or failed batches */}
+      <div className="mb-6">
+        <SetupChecklist />
+      </div>
+      
       <div className="mb-6">
         <BatchStatusTracker />
       </div>

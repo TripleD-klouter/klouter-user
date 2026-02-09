@@ -16,6 +16,8 @@ klouter.ai is a comprehensive social media management platform for businesses to
 - **Color Palette**: Modern blue primary with dark mode focus.
 - **Typography**: Inter font family, JetBrains Mono for technical data.
 - **Layout**: Collapsible sidebar navigation, mobile-first, adaptive layouts, Material Design patterns.
+- **Navigation Simplification (Feb 2026)**: Sidebar reduced from 7+ nav items to 5 main items + 3 account items. Calendar/History/Approvals merged into unified Posts page with tabs. MyConnectors/SharedProfiles/Connected Platforms merged into unified Accounts page with tabs. Privacy settings merged into Settings page as a card section. Old URLs redirect to new locations.
+- **In-App Guidance**: SetupChecklist component on Dashboard for new users, HelpTooltip component for contextual help throughout the app.
 
 ### Technical Implementations
 - **Backend**: Express.js with TypeScript, RESTful endpoints.

@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -10,44 +10,51 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { ActivityTracker } from "@/components/ActivityTracker";
 import Dashboard from "@/pages/Dashboard";
 import Compose from "@/pages/Compose";
-import Calendar from "@/pages/Calendar";
 import Analytics from "@/pages/Analytics";
 import Team from "@/pages/Team";
 import Settings from "@/pages/Settings";
 import SocialAccounts from "@/pages/SocialAccounts";
-import MyConnectors from "@/pages/MyConnectors";
-import SharedProfiles from "@/pages/SharedProfiles";
+import Accounts from "@/pages/Accounts";
 import Billing from "@/pages/Billing";
 import Onboarding from "@/pages/Onboarding";
 import AcceptInvite from "@/pages/AcceptInvite";
 import Welcome from "@/pages/Welcome";
-import ApprovalQueue from "@/pages/ApprovalQueue";
-import PostHistory from "@/pages/PostHistory";
-import PrivacySettings from "@/pages/PrivacySettings";
+import Posts from "@/pages/Posts";
 import NotFound from "@/pages/not-found";
 import { useLocation } from "wouter";
 import { ClerkProvider, SignedIn, SignedOut, useUser, SignIn, UserButton } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+
+function RedirectWithQuery({ to }: { to: string }) {
+  const [, setLocation] = useLocation();
+  useEffect(() => {
+    setLocation(to, { replace: true });
+  }, [to, setLocation]);
+  return null;
+}
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/compose" component={Compose} />
-      <Route path="/calendar" component={Calendar} />
+      <Route path="/posts" component={Posts} />
       <Route path="/analytics" component={Analytics} />
-      <Route path="/history" component={PostHistory} />
-      <Route path="/approvals" component={ApprovalQueue} />
       <Route path="/team" component={Team} />
       <Route path="/settings" component={Settings} />
-      <Route path="/privacy" component={PrivacySettings} />
       <Route path="/accounts/:platform" component={SocialAccounts} />
-      <Route path="/my-connectors" component={MyConnectors} />
-      <Route path="/shared-profiles" component={SharedProfiles} />
+      <Route path="/accounts" component={Accounts} />
       <Route path="/billing" component={Billing} />
       <Route path="/onboarding" component={Onboarding} />
       <Route path="/accept-invite/:tenantId" component={AcceptInvite} />
       <Route path="/welcome/:tenantId" component={Welcome} />
+      <Route path="/calendar">{() => <RedirectWithQuery to="/posts?tab=calendar" />}</Route>
+      <Route path="/history">{() => <RedirectWithQuery to="/posts?tab=list" />}</Route>
+      <Route path="/approvals">{() => <RedirectWithQuery to="/posts?tab=approvals" />}</Route>
+      <Route path="/privacy">{() => <Redirect to="/settings" />}</Route>
+      <Route path="/my-connectors">{() => <RedirectWithQuery to="/accounts?tab=connectors" />}</Route>
+      <Route path="/shared-profiles">{() => <RedirectWithQuery to="/accounts?tab=shared" />}</Route>
       <Route component={NotFound} />
     </Switch>
   );

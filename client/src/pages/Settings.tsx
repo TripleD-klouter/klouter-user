@@ -17,7 +17,9 @@ import {
   AlertDialogHeader, 
   AlertDialogTitle 
 } from "@/components/ui/alert-dialog";
-import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download, Upload, FileText, LogOut } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Settings as SettingsIcon, Bell, Shield, Palette, Globe, Key, Sparkles, Briefcase, Plus, X, Wand2, Loader2, AlertTriangle, Download, Upload, FileText, LogOut, Lock, TrendingUp, Users, CheckCircle2, XCircle, Info, ChevronDown } from "lucide-react";
 import { useUser, useClerk } from "@clerk/clerk-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -31,7 +33,7 @@ export default function Settings() {
   const { toast } = useToast();
 
   // Fetch tenant settings
-  const { data: tenantSettings, isLoading: settingsLoading } = useQuery<{ autoApproveAIPosts: boolean }>({
+  const { data: tenantSettings, isLoading: settingsLoading } = useQuery<{ autoApproveAIPosts: boolean; shareDataForAILearning: boolean }>({
     queryKey: ['/api/settings/tenant'],
   });
 
@@ -75,6 +77,9 @@ export default function Settings() {
   const [newTopic, setNewTopic] = useState('');
   const [newKeyword, setNewKeyword] = useState('');
   
+  // Privacy section state
+  const [privacyLearnMoreOpen, setPrivacyLearnMoreOpen] = useState(false);
+
   // Delete account dialog states
   const [showDeleteWarning, setShowDeleteWarning] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -120,6 +125,32 @@ export default function Settings() {
 
   const handleAutoApproveToggle = (checked: boolean) => {
     updateSettingsMutation.mutate({ autoApproveAIPosts: checked });
+  };
+
+  // Mutation to update AI learning setting
+  const updateAILearningMutation = useMutation({
+    mutationFn: async (data: { shareDataForAILearning: boolean }) => {
+      const response = await apiRequest('PATCH', '/api/settings/tenant', data);
+      return await response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/settings/tenant'] });
+      toast({
+        title: "Privacy settings updated",
+        description: "Your AI learning preference has been saved successfully.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to update privacy settings. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleAILearningToggle = (checked: boolean) => {
+    updateAILearningMutation.mutate({ shareDataForAILearning: checked });
   };
 
   // Mutation to update or create brand profile
@@ -948,6 +979,167 @@ export default function Settings() {
                 Manage Connections
               </Button>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Privacy & AI Learning */}
+        <Card data-testid="card-ai-learning">
+          <CardHeader>
+            <CardTitle className="flex items-center space-x-2">
+              <Shield className="h-5 w-5" />
+              <span>Privacy & AI Learning</span>
+            </CardTitle>
+            <CardDescription>
+              Control how your data is used to improve AI content generation
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="ai-learning-toggle">Share anonymized data for AI learning</Label>
+                <p className="text-sm text-muted-foreground">
+                  Help improve AI-generated content by sharing anonymized performance metrics. Personal information and raw content are never shared.
+                </p>
+              </div>
+              <Switch
+                id="ai-learning-toggle"
+                checked={tenantSettings?.shareDataForAILearning ?? false}
+                onCheckedChange={handleAILearningToggle}
+                disabled={settingsLoading || updateAILearningMutation.isPending}
+                data-testid="toggle-ai-learning"
+              />
+            </div>
+
+            <Alert data-testid={tenantSettings?.shareDataForAILearning ? "alert-enabled" : "alert-disabled"}>
+              <div className="flex items-center gap-2">
+                {tenantSettings?.shareDataForAILearning ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
+                    <AlertDescription className="text-green-700 dark:text-green-400">
+                      <strong>Enabled:</strong> You are helping improve AI content for everyone. Thank you!
+                    </AlertDescription>
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <AlertDescription className="text-muted-foreground">
+                      <strong>Disabled:</strong> Your performance data is kept private and not used for AI learning.
+                    </AlertDescription>
+                  </>
+                )}
+              </div>
+            </Alert>
+
+            <Collapsible open={privacyLearnMoreOpen} onOpenChange={setPrivacyLearnMoreOpen}>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm" className="flex items-center gap-1">
+                  <Info className="h-4 w-4" />
+                  Learn More
+                  <ChevronDown className={`h-4 w-4 transition-transform ${privacyLearnMoreOpen ? 'rotate-180' : ''}`} />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 pt-4">
+                <div>
+                  <h4 className="font-medium mb-2 flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4" />
+                    What is shared when enabled
+                  </h4>
+                  <div className="space-y-2">
+                    <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-md">
+                      <CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                      <p className="text-sm"><strong>Performance metrics:</strong> Engagement rates, impressions, likes, comments</p>
+                    </div>
+                    <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-md">
+                      <CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                      <p className="text-sm"><strong>Content patterns:</strong> Topics, hashtags, content types (questions, tips, etc.)</p>
+                    </div>
+                    <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-md">
+                      <CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                      <p className="text-sm"><strong>Industry insights:</strong> What works well in your industry and on different platforms</p>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div>
+                  <h4 className="font-medium mb-2 flex items-center gap-2">
+                    <Lock className="h-4 w-4" />
+                    What is always protected
+                  </h4>
+                  <div className="space-y-2">
+                    <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-md">
+                      <Shield className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                      <p className="text-sm"><strong>Personal information:</strong> Your name, email, company details are never shared</p>
+                    </div>
+                    <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-md">
+                      <Shield className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                      <p className="text-sm"><strong>Account identifiers:</strong> User IDs and tenant IDs are stripped from all shared data</p>
+                    </div>
+                    <div className="flex items-start gap-2 p-3 bg-muted/50 rounded-md">
+                      <Shield className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
+                      <p className="text-sm"><strong>Raw content:</strong> Only patterns and performance metrics are shared, not full post content</p>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div>
+                  <h4 className="font-medium mb-2 flex items-center gap-2">
+                    <Users className="h-4 w-4" />
+                    Benefits of sharing
+                  </h4>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="p-3 bg-primary/5 border border-primary/20 rounded-md">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Sparkles className="h-4 w-4 text-primary" />
+                        <span className="font-medium text-sm">Better AI Content</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        AI learns what works in your industry to generate more effective posts
+                      </p>
+                    </div>
+                    <div className="p-3 bg-primary/5 border border-primary/20 rounded-md">
+                      <div className="flex items-center gap-2 mb-2">
+                        <TrendingUp className="h-4 w-4 text-primary" />
+                        <span className="font-medium text-sm">Industry Insights</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Access aggregated insights about what is trending in your industry
+                      </p>
+                    </div>
+                    <div className="p-3 bg-primary/5 border border-primary/20 rounded-md">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Users className="h-4 w-4 text-primary" />
+                        <span className="font-medium text-sm">Community Impact</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Help other businesses succeed with data-driven content strategies
+                      </p>
+                    </div>
+                    <div className="p-3 bg-primary/5 border border-primary/20 rounded-md">
+                      <div className="flex items-center gap-2 mb-2">
+                        <CheckCircle2 className="h-4 w-4 text-primary" />
+                        <span className="font-medium text-sm">Continuous Learning</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        AI gets smarter over time, improving content quality for everyone
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <Alert>
+                  <Info className="h-4 w-4" />
+                  <AlertDescription>
+                    <strong>Your data, your choice.</strong> You can enable or disable AI learning at any time.
+                    When disabled, your data remains completely private. When enabled, all shared data is automatically
+                    anonymized to protect your privacy while helping improve AI for everyone.
+                  </AlertDescription>
+                </Alert>
+              </CollapsibleContent>
+            </Collapsible>
           </CardContent>
         </Card>
 
