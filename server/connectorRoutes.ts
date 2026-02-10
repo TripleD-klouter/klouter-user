@@ -205,7 +205,7 @@ export function registerConnectorRoutes(app: Express) {
 
       await cacheDel(`connectors:${userId}`);
       if (tenantId) {
-        await cacheDel(`shared_profiles:${tenantId}`);
+        await cacheDel(`shared_profiles:${tenantId}`, `social_accounts:${tenantId}`, `dashboard:${tenantId}`);
       }
       res.redirect(`/my-connectors?success=true&profiles=${profiles.length}`);
     } catch (error) {
@@ -283,7 +283,7 @@ export function registerConnectorRoutes(app: Express) {
       }
 
       const success = await storage.deleteConnector(connectorId);
-      await cacheDel(`connectors:${userId}`, `shared_profiles:${tenantId}`);
+      await cacheDel(`connectors:${userId}`, `shared_profiles:${tenantId}`, `social_accounts:${tenantId}`, `dashboard:${tenantId}`);
       res.json({ success });
     } catch (error) {
       console.error('Error deleting connector:', error);
@@ -388,7 +388,7 @@ export function registerConnectorRoutes(app: Express) {
         }
       }
 
-      await cacheDel(`shared_profiles:${tenantId}`);
+      await cacheDel(`shared_profiles:${tenantId}`, `social_accounts:${tenantId}`, `dashboard:${tenantId}`);
       res.json({ 
         success: true, 
         sharedCount: sharedProfiles.length 

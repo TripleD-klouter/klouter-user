@@ -458,14 +458,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   app.get("/api/tenants/current", authenticateClerk, async (req, res) => {
     try {
+      const userId = req.user!.id;
+      const cacheKey = `tenant_current:${userId}`;
+      const cached = await cacheGet<{ tenant: any }>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
+
       const user = await db
         .select()
         .from(users)
-        .where(eq(users.id, req.user!.id))
+        .where(eq(users.id, userId))
         .limit(1);
         
       if (!user.length || !user[0].currentTenantId) {
-        return res.json({ tenant: null });
+        const result = { tenant: null };
+        await cacheSet(cacheKey, result, 120);
+        return res.json(result);
       }
       
       const tenant = await db
@@ -474,7 +483,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .where(eq(tenants.id, user[0].currentTenantId))
         .limit(1);
         
-      res.json({ tenant: tenant.length > 0 ? tenant[0] : null });
+      const result = { tenant: tenant.length > 0 ? tenant[0] : null };
+      await cacheSet(cacheKey, result, 120);
+      res.json(result);
     } catch (error) {
       console.error("Error fetching current tenant:", error);
       res.status(500).json({ error: "Failed to fetch current tenant" });
@@ -907,6 +918,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
+      const userId = req.user!.id;
+      await cacheDel(`tenant_current:${userId}`, `dashboard:${user[0].currentTenantId}`);
+
       res.json({ 
         autoApproveAIPosts: updatedTenants[0].autoApproveAIPosts,
         shareDataForAILearning: updatedTenants[0].shareDataForAILearning
@@ -1724,18 +1738,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // REAL Frontend-specific endpoints (replacing mock data)
   app.get("/api/social/accounts", authenticateClerk, async (req, res) => {
     try {
-      // Get user's current tenant
-      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
-      
-      if (!user.length || !user[0].currentTenantId) {
+      const tenantId = req.user?.tenantId;
+      if (!tenantId) {
         return res.json({ accounts: [] });
       }
+
+      const cacheKey = `social_accounts:${tenantId}`;
+      const cached = await cacheGet<{ accounts: any[] }>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
       
-      const tenantId = user[0].currentTenantId;
-      
-      // Fetch shared profiles from NEW connector/profile architecture
       const sharedProfiles = await db.select({
-        id: socialProfiles.id, // Use socialProfiles.id for foreign key compatibility
+        id: socialProfiles.id,
         platform: socialProfiles.platform,
         profileName: socialProfiles.profileName,
         profileId: socialProfiles.profileId,
@@ -1747,7 +1762,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       .innerJoin(socialProfiles, eq(tenantSocialProfiles.profileId, socialProfiles.id))
       .where(eq(tenantSocialProfiles.tenantId, tenantId));
       
-      // Transform to frontend format matching sidebar expectations
       const formattedAccounts = sharedProfiles.map(profile => ({
         id: profile.id,
         platform: profile.platform,
@@ -1760,7 +1774,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         metadata: profile.metadata,
       }));
       
-      res.json({ accounts: formattedAccounts });
+      const result = { accounts: formattedAccounts };
+      await cacheSet(cacheKey, result, 120);
+      res.json(result);
     } catch (error) {
       console.error("Error fetching social accounts:", error);
       res.status(500).json({ error: "Failed to fetch social accounts" });
@@ -2814,6 +2830,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!tenantId) {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
+
+      const cacheKey = `approval_count:${tenantId}`;
+      const cached = await cacheGet<{ count: number }>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
       
       const countResult = await db
         .select({ count: sql<number>`count(*)` })
@@ -2823,7 +2845,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           eq(postApprovals.approvalStatus, 'pending_approval')
         ));
       
-      res.json({ count: Number(countResult[0]?.count || 0) });
+      const result = { count: Number(countResult[0]?.count || 0) };
+      await cacheSet(cacheKey, result, 30);
+      res.json(result);
     } catch (error) {
       console.error("Error fetching pending approval count:", error);
       res.status(500).json({ error: "Failed to fetch pending count" });
@@ -2957,6 +2981,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .where(eq(postApprovals.id, id));
       
+      await cacheDel(`approval_count:${tenantId}`, `dashboard:${tenantId}`);
+
       res.json({ 
         success: true, 
         posts: createdPosts,
@@ -3013,6 +3039,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .where(eq(postApprovals.id, id));
       
+      await cacheDel(`approval_count:${tenantId}`, `dashboard:${tenantId}`);
+
       res.json({ 
         success: true,
         message: "Post rejected successfully"
@@ -3118,6 +3146,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         )
         .returning({ id: postApprovals.id });
       
+      await cacheDel(`approval_count:${tenantId}`, `dashboard:${tenantId}`);
+
       res.json({ 
         success: true,
         deletedCount: result.length,
@@ -3157,9 +3187,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Approval not found" });
       }
       
-      // Delete approval
       await db.delete(postApprovals).where(eq(postApprovals.id, id));
       
+      await cacheDel(`approval_count:${tenantId}`, `dashboard:${tenantId}`);
+
       res.json({ 
         success: true,
         message: "Approval deleted successfully"
@@ -3220,19 +3251,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/notifications", authenticateClerk, async (req, res) => {
     try {
       const { unreadOnly } = req.query;
-      
-      // Get current tenant
-      const user = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
-      if (!user.length || !user[0].currentTenantId) {
+      const tenantId = req.user?.tenantId;
+      const userId = req.user!.id;
+
+      if (!tenantId) {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
-      const tenantId = user[0].currentTenantId;
-      const userId = req.user!.id;
+
+      const cacheKey = `notifications:${userId}:${unreadOnly === 'true' ? 'unread' : 'all'}`;
+      const cached = await cacheGet<{ notifications: any[] }>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
       
-      // Fetch notifications with tenant and user isolation
       const notifs = await storage.getNotifications(tenantId, userId, unreadOnly === 'true');
       
-      res.json({ notifications: notifs });
+      const result = { notifications: notifs };
+      await cacheSet(cacheKey, result, 30);
+      res.json(result);
     } catch (error) {
       console.error("Error fetching notifications:", error);
       res.status(500).json({ error: "Failed to fetch notifications" });
@@ -3244,12 +3280,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { id } = req.params;
       
-      // Mark notification as read
       const notification = await storage.markNotificationAsRead(id);
       
       if (!notification) {
         return res.status(404).json({ error: "Notification not found" });
       }
+
+      const userId = req.user!.id;
+      await cacheDel(`notifications:${userId}:all`, `notifications:${userId}:unread`);
       
       res.json({ 
         success: true,
@@ -3267,12 +3305,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { id } = req.params;
       
-      // Delete notification
       const success = await storage.deleteNotification(id);
       
       if (!success) {
         return res.status(404).json({ error: "Notification not found" });
       }
+
+      const userId = req.user!.id;
+      await cacheDel(`notifications:${userId}:all`, `notifications:${userId}:unread`);
       
       res.json({ 
         success: true,
@@ -4433,6 +4473,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         metadata,
       });
 
+      await cacheDel(`notifications:${userId}:all`, `notifications:${userId}:unread`);
       broadcastNotification(tenantId, userId, { type, title, message, metadata });
     } catch (error) {
       console.error('Error creating notification:', error);
@@ -4876,6 +4917,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "User must be associated with a tenant" });
       }
 
+      const cacheKey = `content_requests_active:${tenantId}`;
+      const cached = await cacheGet<any>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
+
       const activeRequests = await db
         .select()
         .from(contentRequests)
@@ -4897,11 +4944,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .orderBy(sql`${contentRequests.completedAt} DESC`)
         .limit(10);
 
-      res.json({
+      const result = {
         activeRequests,
         recentlyCompleted,
         hasActive: activeRequests.length > 0
-      });
+      };
+      await cacheSet(cacheKey, result, activeRequests.length > 0 ? 5 : 15);
+      res.json(result);
     } catch (error) {
       console.error("Error fetching active content requests:", error);
       res.status(500).json({ error: "Failed to fetch active content requests" });
