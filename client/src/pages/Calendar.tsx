@@ -231,7 +231,7 @@ export default function Calendar() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {upcomingLoading ? (
+              {isLoading ? (
                 <div className="h-[400px] flex items-center justify-center">
                   <Loader2 className="h-8 w-8 animate-spin" />
                 </div>
