@@ -65,6 +65,7 @@ import {
 import { rateLimit, rateLimitByTenant } from './rateLimiter';
 import { enqueueWebhookJob, getQueueStatus } from './webhookQueue';
 import { addSSEClient, broadcastNotification, broadcastContentRequestUpdate, getSSEStats } from './notificationSSE';
+import { cacheGet, cacheSet, cacheDel } from './redis';
 
 // Initialize Clerk client for server-side operations
 const clerkClient = createClerkClient({ 
@@ -1851,6 +1852,98 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/dashboard/all", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user!.id;
+      const tenantId = req.user?.tenantId;
+
+      if (!tenantId) {
+        return res.json({
+          stats: { totalAccounts: 0, scheduledPosts: 0, totalEngagement: 0, monthlyGrowth: 0, recentPosts: [], platformStats: [] },
+          setup: { hasConnectedAccount: false, hasBrandProfile: false, hasPosts: false, hasScheduled: false },
+          approvalCount: 0,
+        });
+      }
+
+      const cacheKey = `dashboard_all:${tenantId}`;
+      const cached = await cacheGet<any>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
+
+      const [connectedAccounts, allPosts, brandProfile, approvalCount, sharedProfiles] = await Promise.all([
+        db.select()
+          .from(socialAccounts)
+          .where(and(eq(socialAccounts.tenantId, tenantId), eq(socialAccounts.isConnected, true))),
+        db.select()
+          .from(posts)
+          .where(eq(posts.tenantId, tenantId)),
+        storage.getBrandProfile(tenantId),
+        db.select({ count: sql<number>`count(*)` })
+          .from(postApprovals)
+          .where(and(eq(postApprovals.tenantId, tenantId), eq(postApprovals.approvalStatus, 'pending_approval'))),
+        db.select({ count: sql<number>`count(*)` })
+          .from(tenantSocialProfiles)
+          .where(and(eq(tenantSocialProfiles.tenantId, tenantId), eq(tenantSocialProfiles.isActive, true))),
+      ]);
+
+      const scheduledPosts = allPosts.filter(post => post.status === 'scheduled');
+      const recentPosts = allPosts
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 4);
+
+      const platformStats = connectedAccounts.map(account => ({
+        platform: account.platform,
+        followers: (account.metadata as any)?.followerCount || 0,
+        engagement: 0,
+        posts: allPosts.filter(post =>
+          post.platforms && post.platforms.includes(account.platform) && post.status === 'published'
+        ).length,
+      }));
+
+      const formattedRecentPosts = recentPosts.map(post => ({
+        platform: (post.platforms && post.platforms[0]) as "linkedin" | "twitter" | "instagram" | "facebook" || "linkedin",
+        content: post.content.slice(0, 100) + (post.content.length > 100 ? '...' : ''),
+        scheduledFor: post.scheduledFor ? new Date(post.scheduledFor).toLocaleString() : 'Posted immediately',
+        status: post.status as "scheduled" | "published" | "failed",
+        engagement: { likes: 0, shares: 0, comments: 0, views: 0 },
+      }));
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const futureScheduled = allPosts.filter(post =>
+        post.status === "scheduled" && post.scheduledFor && new Date(post.scheduledFor) > new Date()
+      );
+
+      const sharedProfileCount = Number(sharedProfiles[0]?.count || 0);
+      const hasConnectedAccount = connectedAccounts.length > 0 || sharedProfileCount > 0;
+
+      const result = {
+        stats: {
+          totalAccounts: connectedAccounts.length + sharedProfileCount,
+          scheduledPosts: scheduledPosts.length,
+          totalEngagement: platformStats.reduce((sum, p) => sum + p.followers, 0),
+          monthlyGrowth: 0,
+          recentPosts: formattedRecentPosts,
+          platformStats,
+        },
+        setup: {
+          hasConnectedAccount,
+          hasBrandProfile: !!brandProfile,
+          hasPosts: allPosts.length > 0,
+          hasScheduled: futureScheduled.length > 0,
+        },
+        approvalCount: Number(approvalCount[0]?.count || 0),
+      };
+
+      await cacheSet(cacheKey, result, 60);
+      res.json(result);
+    } catch (error) {
+      console.error("Error fetching dashboard aggregate:", error);
+      res.status(500).json({ error: "Failed to fetch dashboard data" });
+    }
+  });
+
   // REAL Dashboard stats endpoint 
   app.get("/api/dashboard/stats", authenticateClerk, async (req, res) => {
     try {
@@ -3424,6 +3517,85 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ user: safeUser });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch user" });
+    }
+  });
+
+  app.get("/api/calendar/all", authenticateClerk, async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      const tenantId = req.user?.tenantId;
+      if (!userId || !tenantId) {
+        return res.json({
+          stats: { scheduledPosts: 0, todaysPosts: 0, thisWeekPosts: 0, draftPosts: 0 },
+          upcoming: [],
+          suggestions: [],
+          bestPostingDays: [],
+        });
+      }
+
+      const allPosts = await db.select().from(posts).where(eq(posts.tenantId, tenantId));
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const tomorrow = new Date(today);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const weekStart = new Date(today);
+      weekStart.setDate(today.getDate() - today.getDay());
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekStart.getDate() + 7);
+
+      const scheduledPosts = allPosts.filter(post =>
+        post.status === "scheduled" && post.scheduledFor && new Date(post.scheduledFor) > new Date()
+      ).length;
+      const todaysPosts = allPosts.filter(post =>
+        post.scheduledFor && new Date(post.scheduledFor) >= today && new Date(post.scheduledFor) < tomorrow
+      ).length;
+      const thisWeekPosts = allPosts.filter(post =>
+        post.scheduledFor && new Date(post.scheduledFor) >= weekStart && new Date(post.scheduledFor) < weekEnd
+      ).length;
+      const draftPosts = allPosts.filter(post => post.status === "draft").length;
+
+      const futurePosts = allPosts
+        .filter(post => post.status === "scheduled" && post.scheduledFor && new Date(post.scheduledFor) > new Date());
+      const batchMap = new Map<string, typeof futurePosts>();
+      for (const post of futurePosts) {
+        const key = post.batchId || post.id;
+        if (!batchMap.has(key)) batchMap.set(key, []);
+        batchMap.get(key)!.push(post);
+      }
+      const upcoming = Array.from(batchMap.values())
+        .map(batch => {
+          const firstPost = batch[0];
+          return {
+            id: firstPost.batchId || firstPost.id,
+            batchId: firstPost.batchId,
+            content: firstPost.content.substring(0, 100) + (firstPost.content.length > 100 ? '...' : ''),
+            platforms: batch.map(p => p.platform).filter(Boolean) as string[],
+            profileIds: batch.map(p => p.profileId).filter(Boolean) as string[],
+            scheduledFor: firstPost.scheduledFor,
+            status: firstPost.status,
+            postCount: batch.length,
+          };
+        })
+        .sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime())
+        .slice(0, 10);
+
+      let insightsData: any = { suggestions: [], bestPostingDays: [], bestPostingTimes: [], topPerformingContentTypes: [], platformRecommendations: [] };
+      try {
+        const { generateCalendarSuggestions } = await import('./services/calendarSuggestions');
+        insightsData = await generateCalendarSuggestions(tenantId);
+      } catch (e) {
+        // Suggestions are optional
+      }
+
+      res.json({
+        stats: { scheduledPosts, todaysPosts, thisWeekPosts, draftPosts },
+        upcoming,
+        insights: insightsData,
+      });
+    } catch (error) {
+      console.error("Error fetching calendar aggregate:", error);
+      res.status(500).json({ error: "Failed to fetch calendar data" });
     }
   });
 

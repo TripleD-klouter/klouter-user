@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
 import { users } from '../shared/schema';
+import { cacheGet, cacheSet, cacheDel } from './redis';
 
 export function registerConnectorRoutes(app: Express) {
   
@@ -202,6 +203,10 @@ export function registerConnectorRoutes(app: Express) {
         }
       }
 
+      await cacheDel(`connectors:${userId}`);
+      if (tenantId) {
+        await cacheDel(`shared_profiles:${tenantId}`);
+      }
       res.redirect(`/my-connectors?success=true&profiles=${profiles.length}`);
     } catch (error) {
       console.error('Error in OAuth callback:', error);
@@ -224,6 +229,12 @@ export function registerConnectorRoutes(app: Express) {
         return res.status(403).json({ error: "You don't have permission to view connectors" });
       }
       
+      const cacheKey = `connectors:${userId}`;
+      const cached = await cacheGet<any[]>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
+
       const connectors = await storage.getConnectorsByUser(userId);
       
       const connectorsWithProfiles = await Promise.all(
@@ -238,6 +249,7 @@ export function registerConnectorRoutes(app: Express) {
         })
       );
 
+      await cacheSet(cacheKey, connectorsWithProfiles, 300);
       res.json(connectorsWithProfiles);
     } catch (error) {
       console.error('Error fetching connectors:', error);
@@ -271,6 +283,7 @@ export function registerConnectorRoutes(app: Express) {
       }
 
       const success = await storage.deleteConnector(connectorId);
+      await cacheDel(`connectors:${userId}`, `shared_profiles:${tenantId}`);
       res.json({ success });
     } catch (error) {
       console.error('Error deleting connector:', error);
@@ -375,6 +388,7 @@ export function registerConnectorRoutes(app: Express) {
         }
       }
 
+      await cacheDel(`shared_profiles:${tenantId}`);
       res.json({ 
         success: true, 
         sharedCount: sharedProfiles.length 
@@ -408,6 +422,12 @@ export function registerConnectorRoutes(app: Express) {
         return res.status(403).json({ error: "You don't have permission to view shared profiles" });
       }
 
+      const cacheKey = `shared_profiles:${tenantId}`;
+      const cached = await cacheGet<any>(cacheKey);
+      if (cached) {
+        return res.json(cached);
+      }
+
       await setRLSUserId(userId);
 
       const sharedProfileRecords = await storage.getSharedProfiles(tenantId);
@@ -428,9 +448,10 @@ export function registerConnectorRoutes(app: Express) {
         })
       );
 
-      // Filter out any null values and return in expected format
       const profiles = profilesWithDetails.filter(p => p !== null);
-      res.json({ profiles });
+      const result = { profiles };
+      await cacheSet(cacheKey, result, 300);
+      res.json(result);
     } catch (error) {
       console.error('Error fetching shared profiles:', error);
       res.status(500).json({ error: 'Failed to fetch shared profiles' });

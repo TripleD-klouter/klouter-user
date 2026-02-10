@@ -221,12 +221,11 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
     }
 
     await withRetry(() =>
-      Promise.resolve().then(async () => {
-        await db.execute(sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`);
-        if (tenantId) {
-          await db.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
-        }
-      })
+      db.execute(
+        tenantId
+          ? sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true), set_config('app.current_tenant_id', ${tenantId}, true)`
+          : sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`
+      )
     );
     
     req.user = {

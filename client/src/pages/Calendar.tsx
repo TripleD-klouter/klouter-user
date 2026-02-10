@@ -76,23 +76,17 @@ export default function Calendar() {
   const [isScheduleBatchDialogOpen, setIsScheduleBatchDialogOpen] = useState(false);
   const { toast } = useToast();
 
-  // Fetch calendar statistics
-  const { data: stats, isLoading: statsLoading } = useQuery<CalendarStats>({
-    queryKey: ["/api/calendar/stats"],
+  const { data: calendarAll, isLoading } = useQuery<{
+    stats: CalendarStats;
+    upcoming: UpcomingPost[];
+    insights: CalendarInsights;
+  }>({
+    queryKey: ["/api/calendar/all"],
   });
 
-  // Fetch upcoming posts
-  const { data: upcomingData, isLoading: upcomingLoading } = useQuery<{ upcoming: UpcomingPost[] }>({
-    queryKey: ["/api/calendar/upcoming"],
-  });
-
-  // Fetch AI-powered calendar suggestions
-  const { data: insights, isLoading: insightsLoading } = useQuery<CalendarInsights>({
-    queryKey: ["/api/calendar/suggestions"],
-  });
-
-  const isLoading = statsLoading || upcomingLoading;
-  const upcoming = upcomingData?.upcoming || [];
+  const stats = calendarAll?.stats;
+  const upcoming = calendarAll?.upcoming || [];
+  const insights = calendarAll?.insights;
   const hasSuggestions = insights && insights.suggestions.length > 0;
 
   // Batch scheduling mutation
@@ -109,8 +103,7 @@ export default function Calendar() {
         title: "Batch Scheduled Successfully",
         description: `Created ${data.totalRequests} scheduled posts. You'll receive notifications as they're generated.`,
       });
-      queryClient.invalidateQueries({ queryKey: ['/api/calendar/stats'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/calendar/upcoming'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/calendar/all'] });
       setIsScheduleBatchDialogOpen(false);
     },
     onError: (error: any) => {

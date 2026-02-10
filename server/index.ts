@@ -1,4 +1,5 @@
 import express, { type Request, Response, NextFunction } from "express";
+import compression from "compression";
 import session from "express-session";
 import { runMigrations } from 'stripe-replit-sync';
 import { registerRoutes } from "./routes";
@@ -173,7 +174,8 @@ app.use(session({
   }
 }));
 
-// Now apply JSON middleware for all other routes
+app.use(compression());
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 

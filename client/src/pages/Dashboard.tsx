@@ -4,17 +4,33 @@ import { SetupChecklist } from "@/components/SetupChecklist";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@clerk/clerk-react";
 
+interface DashboardAllData {
+  stats: {
+    totalAccounts: number;
+    scheduledPosts: number;
+    totalEngagement: number;
+    monthlyGrowth: number;
+    recentPosts: any[];
+    platformStats: any[];
+  };
+  setup: {
+    hasConnectedAccount: boolean;
+    hasBrandProfile: boolean;
+    hasPosts: boolean;
+    hasScheduled: boolean;
+  };
+  approvalCount: number;
+}
+
 export default function Dashboard() {
   const { user } = useUser();
   
-  // REAL dashboard data instead of mocks
-  const { data: dashboardData, isLoading: statsLoading } = useQuery({
-    queryKey: ['/api/dashboard/stats'],
+  const { data: dashboardData, isLoading: statsLoading } = useQuery<DashboardAllData>({
+    queryKey: ['/api/dashboard/all'],
     enabled: !!user?.id,
   });
   
-  // Use real data or provide clean empty state (no mock data)
-  const stats = (dashboardData as any) || {
+  const stats = dashboardData?.stats || {
     totalAccounts: 0,
     scheduledPosts: 0,
     totalEngagement: 0,
@@ -33,7 +49,7 @@ export default function Dashboard() {
       </div>
       
       <div className="mb-6">
-        <SetupChecklist />
+        <SetupChecklist setupData={dashboardData?.setup} />
       </div>
       
       <div className="mb-6">

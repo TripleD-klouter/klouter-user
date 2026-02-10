@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useUser } from "@clerk/clerk-react";
 import { useLocation } from "wouter";
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,59 +14,30 @@ interface ChecklistItem {
   href: string;
 }
 
-export function SetupChecklist() {
-  const { user } = useUser();
+interface SetupData {
+  hasConnectedAccount: boolean;
+  hasBrandProfile: boolean;
+  hasPosts: boolean;
+  hasScheduled: boolean;
+}
+
+interface SetupChecklistProps {
+  setupData?: SetupData;
+}
+
+export function SetupChecklist({ setupData }: SetupChecklistProps) {
   const [, setLocation] = useLocation();
   const [dismissed, setDismissed] = useState(() => {
     return localStorage.getItem(DISMISSED_KEY) === "true";
   });
 
-  const { data: accountsData } = useQuery<any[]>({
-    queryKey: ["/api/social/accounts"],
-    enabled: !!user?.id && !dismissed,
-  });
-
-  const { data: brandData, isError: brandError } = useQuery({
-    queryKey: ["/api/brand-profiles"],
-    enabled: !!user?.id && !dismissed,
-    retry: false,
-  });
-
-  const { data: postsData } = useQuery<any>({
-    queryKey: ["/api/posts", "owner=all&page=1&limit=1"],
-    enabled: !!user?.id && !dismissed,
-    queryFn: async () => {
-      const headers: Record<string, string> = {};
-      if (window.Clerk?.session) {
-        const token = await window.Clerk.session.getToken();
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
-      const res = await fetch("/api/posts?owner=all&page=1&limit=1", {
-        headers,
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to fetch posts");
-      return res.json();
-    },
-  });
-
-  const { data: calendarData } = useQuery<any>({
-    queryKey: ["/api/calendar/stats"],
-    enabled: !!user?.id && !dismissed,
-  });
-
-  if (dismissed) return null;
-
-  const hasConnectedAccount = Array.isArray(accountsData) && accountsData.some((a: any) => a.isConnected);
-  const hasBrandProfile = !!brandData && !brandError;
-  const hasPosts = postsData?.posts?.length > 0 || postsData?.total > 0;
-  const hasScheduled = calendarData?.scheduled > 0 || calendarData?.totalScheduled > 0;
+  if (dismissed || !setupData) return null;
 
   const items: ChecklistItem[] = [
-    { label: "Connect a social account", completed: hasConnectedAccount, href: "/accounts" },
-    { label: "Set up your brand profile", completed: hasBrandProfile, href: "/settings" },
-    { label: "Create your first post", completed: hasPosts, href: "/compose" },
-    { label: "Schedule content", completed: hasScheduled, href: "/posts?tab=calendar" },
+    { label: "Connect a social account", completed: setupData.hasConnectedAccount, href: "/accounts" },
+    { label: "Set up your brand profile", completed: setupData.hasBrandProfile, href: "/settings" },
+    { label: "Create your first post", completed: setupData.hasPosts, href: "/compose" },
+    { label: "Schedule content", completed: setupData.hasScheduled, href: "/posts?tab=calendar" },
   ];
 
   const completedCount = items.filter((i) => i.completed).length;

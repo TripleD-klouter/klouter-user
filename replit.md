@@ -37,8 +37,10 @@ klouter.ai is a comprehensive social media management platform for businesses to
 - **Paginated Lists**: Post History and Approval Queue use server-side pagination (20 items/page) with improved skeleton loading states and in-page navigation controls.
 - **Batch Post Scheduling System**: Calendar-based scheduling with presets, enabling creation of multiple content requests grouped by a `batchId`.
 - **Approval Workflow**: Posts can require approval based on tenant settings before being published.
-- **Scalability Optimizations**: Database indexes, configurable connection pooling, Redis-backed caching for Clerk API and DB lookups, and a token refresh service with Redis for distributed locks.
-- **Redis Infrastructure**: Uses Upstash Redis for multi-instance coordination, including rate limiting, a webhook job queue with circuit breaker, a stale request checker, and distributed locks for services like token refreshing.
+- **Scalability Optimizations**: Database indexes, configurable connection pooling, Redis-backed caching for Clerk API and DB lookups, and a token refresh service with Redis for distributed locks. HTTP response compression (gzip). Combined auth `set_config` calls into single SQL statement.
+- **Aggregate API Endpoints (Feb 2026)**: `/api/dashboard/all` combines dashboard stats, approval count, setup checklist data, and account counts into one request (60s Redis cache). `/api/calendar/all` combines calendar stats, upcoming posts, and AI suggestions into one request. Dashboard page fires 1 API call instead of 5+. Posts page calendar tab fires 1 call instead of 3.
+- **Redis API Response Caching**: Connectors (300s TTL), shared profiles (300s TTL), dashboard aggregate (60s TTL) — with mutation-triggered invalidation on create/delete/share operations.
+- **Redis Infrastructure**: Uses Upstash Redis for multi-instance coordination, including rate limiting, a webhook job queue with circuit breaker, a stale request checker, distributed locks for services like token refreshing, and API response caching.
 
 ### Database Schema Highlights
 - **Core Entities**: Users (company profiles), Social Accounts, Posts, Subscriptions, Brand Profiles, Notifications, Content Requests.
