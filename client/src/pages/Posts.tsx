@@ -449,7 +449,7 @@ function CalendarTab({
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-4 pt-4">
-          {insightsLoading ? (
+          {isLoading ? (
             <Card>
               <CardContent className="pt-6">
                 <div className="h-[400px] flex items-center justify-center">

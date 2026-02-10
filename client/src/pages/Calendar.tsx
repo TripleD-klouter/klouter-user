@@ -291,7 +291,7 @@ export default function Calendar() {
         </TabsContent>
 
         <TabsContent value="suggestions" className="space-y-4">
-          {insightsLoading ? (
+          {isLoading ? (
             <Card>
               <CardContent className="pt-6">
                 <div className="h-[400px] flex items-center justify-center">
