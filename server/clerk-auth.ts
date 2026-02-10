@@ -3,13 +3,20 @@ import type { Request, Response, NextFunction } from 'express';
 import { db } from './db';
 import { users, tenantUsers } from '@shared/schema';
 import { eq, sql } from 'drizzle-orm';
-import { cacheGet, cacheSet, cacheDel, isRedisAvailable } from './redis';
+import { cacheGet, cacheSet, cacheDel, cacheMultiGet, isRedisAvailable } from './redis';
 
 if (!process.env.CLERK_SECRET_KEY) {
   throw new Error('CLERK_SECRET_KEY environment variable is required');
 }
 
 const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
+
+const CLERK_JWT_KEY = process.env.CLERK_JWT_KEY || undefined;
+if (CLERK_JWT_KEY) {
+  console.log('[Auth] CLERK_JWT_KEY configured — using networkless JWT verification');
+} else {
+  console.warn('[Auth] CLERK_JWT_KEY not set — JWT verification will fetch JWKS remotely (slower). Set CLERK_JWT_KEY for ~1s faster auth.');
+}
 
 declare global {
   namespace Express {
@@ -134,8 +141,13 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2, delayMs = 250)
 async function resolveUserIdentity(req: Request, token: string): Promise<{ cachedClerk: CachedClerkUser; tenantId: string | null; timings: Record<string, number> } | { error: string; status: number }> {
   const timings: Record<string, number> = {};
   
+  const verifyOpts: any = { secretKey: process.env.CLERK_SECRET_KEY! };
+  if (CLERK_JWT_KEY) {
+    verifyOpts.jwtKey = CLERK_JWT_KEY;
+  }
+  
   let t0 = Date.now();
-  const payload = await verifyToken(token, { secretKey: process.env.CLERK_SECRET_KEY! });
+  const payload = await verifyToken(token, verifyOpts);
   timings.verifyToken = Date.now() - t0;
   
   if (!payload || !payload.sub) {
@@ -145,8 +157,21 @@ async function resolveUserIdentity(req: Request, token: string): Promise<{ cache
   const clerkUserId = payload.sub;
   
   t0 = Date.now();
-  let cachedClerk = await getClerkUserFromCache(clerkUserId);
-  timings.clerkCache = Date.now() - t0;
+  let cachedClerk: CachedClerkUser | null = null;
+  let cachedDb: CachedDbUser | null = null;
+  
+  if (isRedisAvailable()) {
+    const [clerkResult, dbResult] = await cacheMultiGet<any>(
+      `clerk:user:${clerkUserId}`,
+      `db:user:${clerkUserId}`
+    );
+    cachedClerk = clerkResult as CachedClerkUser | null;
+    cachedDb = dbResult as CachedDbUser | null;
+  } else {
+    cachedClerk = await getClerkUserFromCache(clerkUserId);
+    cachedDb = await getDbUserFromCache(clerkUserId);
+  }
+  timings.cacheLookup = Date.now() - t0;
 
   if (!cachedClerk) {
     t0 = Date.now();
@@ -197,9 +222,6 @@ async function resolveUserIdentity(req: Request, token: string): Promise<{ cache
     ).catch(err => console.error('[Auth] User upsert error:', err));
   }
 
-  t0 = Date.now();
-  let cachedDb = await getDbUserFromCache(clerkUserId);
-  timings.dbCache = Date.now() - t0;
   let tenantId: string | null;
 
   if (cachedDb) {

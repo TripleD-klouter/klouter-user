@@ -48,6 +48,17 @@ export async function cacheSet(key: string, value: unknown, ttlSeconds: number):
   }
 }
 
+export async function cacheMultiGet<T>(...keys: string[]): Promise<(T | null)[]> {
+  if (!redis || keys.length === 0) return keys.map(() => null);
+  try {
+    const results = await redis.mget<(T | null)[]>(...keys);
+    return results;
+  } catch (error) {
+    console.error(`[Redis] Cache MGET error for keys ${keys.join(', ')}:`, error);
+    return keys.map(() => null);
+  }
+}
+
 export async function cacheDel(...keys: string[]): Promise<boolean> {
   if (!redis) return false;
   try {

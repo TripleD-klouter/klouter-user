@@ -4955,7 +4955,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         recentlyCompleted,
         hasActive: activeRequests.length > 0
       };
-      await cacheSet(cacheKey, result, activeRequests.length > 0 ? 5 : 15);
+      await cacheSet(cacheKey, result, activeRequests.length > 0 ? 5 : 30);
       res.json(result);
     } catch (error) {
       console.error("Error fetching active content requests:", error);
