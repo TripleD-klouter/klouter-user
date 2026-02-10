@@ -100,7 +100,7 @@ export function startStaleRequestChecker(): void {
     } catch (error) {
       console.error('[StaleChecker] Initial check error:', error);
     }
-  }, 30000);
+  }, 60000);
 }
 
 export function stopStaleRequestChecker(): void {
