@@ -18,6 +18,8 @@ if (CLERK_JWT_KEY) {
   console.warn('[Auth] CLERK_JWT_KEY not set — JWT verification will fetch JWKS remotely (slower). Set CLERK_JWT_KEY for ~1s faster auth.');
 }
 
+const inflightIdentity = new Map<string, Promise<any>>();
+
 declare global {
   namespace Express {
     interface Request {
@@ -138,25 +140,10 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2, delayMs = 250)
   throw new Error('withRetry: unreachable');
 }
 
-async function resolveUserIdentity(req: Request, token: string): Promise<{ cachedClerk: CachedClerkUser; tenantId: string | null; timings: Record<string, number> } | { error: string; status: number }> {
-  const timings: Record<string, number> = {};
-  
-  const verifyOpts: any = { secretKey: process.env.CLERK_SECRET_KEY! };
-  if (CLERK_JWT_KEY) {
-    verifyOpts.jwtKey = CLERK_JWT_KEY;
-  }
-  
-  let t0 = Date.now();
-  const payload = await verifyToken(token, verifyOpts);
-  timings.verifyToken = Date.now() - t0;
-  
-  if (!payload || !payload.sub) {
-    return { error: 'Invalid token', status: 403 };
-  }
+async function fetchUserData(clerkUserId: string): Promise<{ cachedClerk: CachedClerkUser; tenantId: string | null; fetchTimings: Record<string, number> } | { error: string; status: number }> {
+  const fetchTimings: Record<string, number> = {};
 
-  const clerkUserId = payload.sub;
-  
-  t0 = Date.now();
+  let t0 = Date.now();
   let cachedClerk: CachedClerkUser | null = null;
   let cachedDb: CachedDbUser | null = null;
   
@@ -171,7 +158,7 @@ async function resolveUserIdentity(req: Request, token: string): Promise<{ cache
     cachedClerk = await getClerkUserFromCache(clerkUserId);
     cachedDb = await getDbUserFromCache(clerkUserId);
   }
-  timings.cacheLookup = Date.now() - t0;
+  fetchTimings.cacheLookup = Date.now() - t0;
 
   if (!cachedClerk) {
     t0 = Date.now();
@@ -180,7 +167,7 @@ async function resolveUserIdentity(req: Request, token: string): Promise<{ cache
       2,
       300
     );
-    timings.clerkApi = Date.now() - t0;
+    fetchTimings.clerkApi = Date.now() - t0;
     
     if (!clerkUser) {
       return { error: 'User not found', status: 403 };
@@ -234,7 +221,7 @@ async function resolveUserIdentity(req: Request, token: string): Promise<{ cache
         db.select({ tenantId: tenantUsers.tenantId }).from(tenantUsers).where(eq(tenantUsers.userId, clerkUserId)).limit(1),
       ])
     );
-    timings.dbLookup = Date.now() - t0;
+    fetchTimings.dbLookup = Date.now() - t0;
     
     const currentTenantId = dbUser[0]?.currentTenantId || null;
     const firstTenantId = userTenant.length > 0 ? userTenant[0].tenantId : null;
@@ -249,7 +236,45 @@ async function resolveUserIdentity(req: Request, token: string): Promise<{ cache
     tenantId = currentTenantId || firstTenantId;
   }
 
-  return { cachedClerk, tenantId, timings };
+  return { cachedClerk, tenantId, fetchTimings };
+}
+
+async function fetchUserDataDeduped(clerkUserId: string): Promise<{ cachedClerk: CachedClerkUser; tenantId: string | null; fetchTimings: Record<string, number> } | { error: string; status: number }> {
+  const inflight = inflightIdentity.get(clerkUserId);
+  if (inflight) {
+    return inflight;
+  }
+  const promise = fetchUserData(clerkUserId).finally(() => {
+    inflightIdentity.delete(clerkUserId);
+  });
+  inflightIdentity.set(clerkUserId, promise);
+  return promise;
+}
+
+async function resolveUserIdentity(req: Request, token: string): Promise<{ cachedClerk: CachedClerkUser; tenantId: string | null; timings: Record<string, number> } | { error: string; status: number }> {
+  const timings: Record<string, number> = {};
+  
+  const verifyOpts: any = { secretKey: process.env.CLERK_SECRET_KEY! };
+  if (CLERK_JWT_KEY) {
+    verifyOpts.jwtKey = CLERK_JWT_KEY;
+  }
+  
+  let t0 = Date.now();
+  const payload = await verifyToken(token, verifyOpts);
+  timings.verifyToken = Date.now() - t0;
+  
+  if (!payload || !payload.sub) {
+    return { error: 'Invalid token', status: 403 };
+  }
+
+  const clerkUserId = payload.sub;
+  
+  const result = await fetchUserDataDeduped(clerkUserId);
+  if ('error' in result) {
+    return result;
+  }
+
+  return { cachedClerk: result.cachedClerk, tenantId: result.tenantId, timings: { ...timings, ...result.fetchTimings } };
 }
 
 async function setRLS(clerkUserId: string, tenantId: string | null): Promise<number> {

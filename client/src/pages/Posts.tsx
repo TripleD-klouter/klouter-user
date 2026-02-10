@@ -247,14 +247,7 @@ const statusVariants = {
 
 // ─── Calendar Tab Component ─────────────────────────────────────────────────
 
-function CalendarTab({
-  isScheduleBatchDialogOpen,
-  setIsScheduleBatchDialogOpen,
-}: {
-  isScheduleBatchDialogOpen: boolean;
-  setIsScheduleBatchDialogOpen: (open: boolean) => void;
-}) {
-  const { toast } = useToast();
+function CalendarTab() {
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   const { data: calendarAll, isLoading } = useQuery<{
@@ -270,43 +263,8 @@ function CalendarTab({
   const insights = calendarAll?.insights;
   const hasSuggestions = insights && insights.suggestions.length > 0;
 
-  const scheduleBatchMutation = useMutation({
-    mutationFn: async ({ dates, postsPerDate, profileIds }: { dates: Date[]; postsPerDate: number; profileIds: string[] }) => {
-      return await apiRequest('POST', '/api/posts/schedule-batch', {
-        dates: dates.map(d => d.toISOString()),
-        postsPerDate,
-        profileIds,
-      });
-    },
-    onSuccess: (data: any) => {
-      toast({
-        title: "Batch Scheduled Successfully",
-        description: `Created ${data.totalRequests} scheduled posts. You'll receive notifications as they're generated.`,
-      });
-      queryClient.invalidateQueries({ queryKey: ['/api/calendar/all'] });
-      setIsScheduleBatchDialogOpen(false);
-    },
-    onError: (error: any) => {
-      toast({
-        variant: "destructive",
-        title: "Batch Scheduling Failed",
-        description: error.message || "Failed to schedule batch posts. Please try again.",
-      });
-    },
-  });
-
-  const handleScheduleBatch = (dates: Date[], postsPerDate: number, profileIds: string[]) => {
-    scheduleBatchMutation.mutate({ dates, postsPerDate, profileIds });
-  };
-
   return (
     <div className="space-y-4">
-      <ScheduleBatchDialog
-        open={isScheduleBatchDialogOpen}
-        onOpenChange={setIsScheduleBatchDialogOpen}
-        onSchedule={handleScheduleBatch}
-        isScheduling={scheduleBatchMutation.isPending}
-      />
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -1936,7 +1894,39 @@ function ApprovalsTab() {
 // ─── Main Posts Page ────────────────────────────────────────────────────────
 
 export default function Posts() {
+  const { toast } = useToast();
   const [isScheduleBatchDialogOpen, setIsScheduleBatchDialogOpen] = useState(false);
+
+  const scheduleBatchMutation = useMutation({
+    mutationFn: async ({ dates, postsPerDate, profileIds }: { dates: Date[]; postsPerDate: number; profileIds: string[] }) => {
+      return await apiRequest('POST', '/api/posts/schedule-batch', {
+        dates: dates.map(d => d.toISOString()),
+        postsPerDate,
+        profileIds,
+      });
+    },
+    onSuccess: (data: any) => {
+      toast({
+        title: "Batch Scheduled Successfully",
+        description: `Created ${data.totalRequests} scheduled posts. You'll receive notifications as they're generated.`,
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/calendar/all'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/posts'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/content-requests'] });
+      setIsScheduleBatchDialogOpen(false);
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Batch Scheduling Failed",
+        description: error.message || "Failed to schedule batch posts. Please try again.",
+      });
+    },
+  });
+
+  const handleScheduleBatch = (dates: Date[], postsPerDate: number, profileIds: string[]) => {
+    scheduleBatchMutation.mutate({ dates, postsPerDate, profileIds });
+  };
 
   const validTabs = ["calendar", "list", "approvals"];
   const getTabFromUrl = () => {
@@ -2008,10 +1998,7 @@ export default function Posts() {
         <HelpTooltip content="Use Calendar to schedule posts, List to browse your post history, and Approvals to review AI-generated content before publishing." />
 
         <TabsContent value="calendar" className="mt-6">
-          <CalendarTab
-            isScheduleBatchDialogOpen={isScheduleBatchDialogOpen}
-            setIsScheduleBatchDialogOpen={setIsScheduleBatchDialogOpen}
-          />
+          <CalendarTab />
         </TabsContent>
 
         <TabsContent value="list" className="mt-6">
@@ -2022,6 +2009,13 @@ export default function Posts() {
           <ApprovalsTab />
         </TabsContent>
       </Tabs>
+
+      <ScheduleBatchDialog
+        open={isScheduleBatchDialogOpen}
+        onOpenChange={setIsScheduleBatchDialogOpen}
+        onSchedule={handleScheduleBatch}
+        isScheduling={scheduleBatchMutation.isPending}
+      />
     </div>
   );
 }
