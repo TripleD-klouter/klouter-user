@@ -21,6 +21,8 @@ declare global {
         tier: string;
         tenantId?: string;
       };
+      _rlsSet?: boolean;
+      ensureRLS?: () => Promise<void>;
     }
   }
 }
@@ -69,7 +71,7 @@ interface CachedDbUser {
   cachedAt: number;
 }
 
-const DB_USER_CACHE_TTL_SECONDS = Math.ceil(parseInt(process.env.DB_USER_CACHE_TTL_MS || '30000', 10) / 1000);
+const DB_USER_CACHE_TTL_SECONDS = Math.ceil(parseInt(process.env.DB_USER_CACHE_TTL_MS || '120000', 10) / 1000);
 const localDbCache = new Map<string, CachedDbUser>();
 
 async function getDbUserFromCache(userId: string): Promise<CachedDbUser | null> {
@@ -129,6 +131,129 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2, delayMs = 250)
   throw new Error('withRetry: unreachable');
 }
 
+async function resolveUserIdentity(req: Request, token: string): Promise<{ cachedClerk: CachedClerkUser; tenantId: string | null; timings: Record<string, number> } | { error: string; status: number }> {
+  const timings: Record<string, number> = {};
+  
+  let t0 = Date.now();
+  const payload = await verifyToken(token, { secretKey: process.env.CLERK_SECRET_KEY! });
+  timings.verifyToken = Date.now() - t0;
+  
+  if (!payload || !payload.sub) {
+    return { error: 'Invalid token', status: 403 };
+  }
+
+  const clerkUserId = payload.sub;
+  
+  t0 = Date.now();
+  let cachedClerk = await getClerkUserFromCache(clerkUserId);
+  timings.clerkCache = Date.now() - t0;
+
+  if (!cachedClerk) {
+    t0 = Date.now();
+    const clerkUser = await withRetry(
+      () => clerk.users.getUser(clerkUserId),
+      2,
+      300
+    );
+    timings.clerkApi = Date.now() - t0;
+    
+    if (!clerkUser) {
+      return { error: 'User not found', status: 403 };
+    }
+
+    const primaryEmail = clerkUser.emailAddresses.find(email => email.id === clerkUser.primaryEmailAddressId);
+    if (!primaryEmail) {
+      return { error: 'User must have a primary email address', status: 400 };
+    }
+
+    cachedClerk = {
+      id: clerkUser.id,
+      firstName: clerkUser.firstName,
+      lastName: clerkUser.lastName,
+      imageUrl: clerkUser.imageUrl,
+      primaryEmail: primaryEmail.emailAddress,
+      cachedAt: Date.now(),
+    };
+    await setClerkUserInCache(clerkUserId, cachedClerk);
+
+    withRetry(() =>
+      db.insert(users).values({
+        id: cachedClerk!.id,
+        email: cachedClerk!.primaryEmail,
+        firstName: cachedClerk!.firstName || null,
+        lastName: cachedClerk!.lastName || null,
+        avatarUrl: cachedClerk!.imageUrl || null,
+      })
+      .onConflictDoUpdate({
+        target: users.id,
+        set: {
+          email: cachedClerk!.primaryEmail,
+          firstName: cachedClerk!.firstName || null,
+          lastName: cachedClerk!.lastName || null,
+          avatarUrl: cachedClerk!.imageUrl || null,
+          updatedAt: sql`now()`,
+        }
+      })
+    ).catch(err => console.error('[Auth] User upsert error:', err));
+  }
+
+  t0 = Date.now();
+  let cachedDb = await getDbUserFromCache(clerkUserId);
+  timings.dbCache = Date.now() - t0;
+  let tenantId: string | null;
+
+  if (cachedDb) {
+    tenantId = cachedDb.currentTenantId || cachedDb.tenantId;
+  } else {
+    t0 = Date.now();
+    const [dbUser, userTenant] = await withRetry(() =>
+      Promise.all([
+        db.select({ currentTenantId: users.currentTenantId }).from(users).where(eq(users.id, clerkUserId)).limit(1),
+        db.select({ tenantId: tenantUsers.tenantId }).from(tenantUsers).where(eq(tenantUsers.userId, clerkUserId)).limit(1),
+      ])
+    );
+    timings.dbLookup = Date.now() - t0;
+    
+    const currentTenantId = dbUser[0]?.currentTenantId || null;
+    const firstTenantId = userTenant.length > 0 ? userTenant[0].tenantId : null;
+    
+    cachedDb = {
+      currentTenantId,
+      tenantId: firstTenantId,
+      cachedAt: Date.now(),
+    };
+    await setDbUserInCache(clerkUserId, cachedDb);
+    
+    tenantId = currentTenantId || firstTenantId;
+  }
+
+  return { cachedClerk, tenantId, timings };
+}
+
+async function setRLS(clerkUserId: string, tenantId: string | null): Promise<number> {
+  const t0 = Date.now();
+  await withRetry(() =>
+    db.execute(
+      tenantId
+        ? sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true), set_config('app.current_tenant_id', ${tenantId}, true)`
+        : sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`
+    )
+  );
+  return Date.now() - t0;
+}
+
+function buildReqUser(cachedClerk: CachedClerkUser, tenantId: string | null) {
+  return {
+    id: cachedClerk.id,
+    username: cachedClerk.firstName && cachedClerk.lastName 
+      ? `${cachedClerk.firstName} ${cachedClerk.lastName}` 
+      : cachedClerk.firstName || cachedClerk.lastName || cachedClerk.primaryEmail || '',
+    email: cachedClerk.primaryEmail || '',
+    tier: 'basic' as const,
+    tenantId: tenantId || undefined,
+  };
+}
+
 export async function authenticateClerk(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -138,105 +263,62 @@ export async function authenticateClerk(req: Request, res: Response, next: NextF
   }
 
   try {
-    const payload = await verifyToken(token, { secretKey: process.env.CLERK_SECRET_KEY! });
-    
-    if (!payload || !payload.sub) {
-      return res.status(403).json({ error: 'Invalid token' });
+    const result = await resolveUserIdentity(req, token);
+    if ('error' in result) {
+      return res.status(result.status).json({ error: result.error });
     }
 
-    const clerkUserId = payload.sub;
-    let cachedClerk = await getClerkUserFromCache(clerkUserId);
+    const { cachedClerk, tenantId, timings } = result;
+    const rlsMs = await setRLS(cachedClerk.id, tenantId);
+    timings.setConfig = rlsMs;
 
-    if (!cachedClerk) {
-      const clerkUser = await withRetry(
-        () => clerk.users.getUser(clerkUserId),
-        2,
-        300
-      );
-      
-      if (!clerkUser) {
-        return res.status(403).json({ error: 'User not found' });
+    const total = Object.values(timings).reduce((a, b) => a + b, 0);
+    if (total > 2000) {
+      console.warn(`[Auth] Slow auth ${total}ms: ${JSON.stringify(timings)} ${req.method} ${req.path}`);
+    }
+
+    req.user = buildReqUser(cachedClerk, tenantId);
+    req._rlsSet = true;
+    next();
+  } catch (error) {
+    console.error('Clerk authentication error:', error);
+    return res.status(403).json({ error: 'Authentication failed' });
+  }
+}
+
+export async function authenticateClerkDeferRLS(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (!token) {
+    return res.status(401).json({ error: 'Access token required' });
+  }
+
+  try {
+    const result = await resolveUserIdentity(req, token);
+    if ('error' in result) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    const { cachedClerk, tenantId, timings } = result;
+    req.user = buildReqUser(cachedClerk, tenantId);
+    req._rlsSet = false;
+
+    req.ensureRLS = async () => {
+      if (req._rlsSet) return;
+      const rlsMs = await setRLS(cachedClerk.id, tenantId);
+      req._rlsSet = true;
+      timings.setConfig = rlsMs;
+      const total = Object.values(timings).reduce((a, b) => a + b, 0);
+      if (total > 2000) {
+        console.warn(`[Auth] Slow auth+RLS ${total}ms: ${JSON.stringify(timings)} ${req.method} ${req.path}`);
       }
-
-      const primaryEmail = clerkUser.emailAddresses.find(email => email.id === clerkUser.primaryEmailAddressId);
-      if (!primaryEmail) {
-        return res.status(400).json({ error: 'User must have a primary email address' });
-      }
-
-      cachedClerk = {
-        id: clerkUser.id,
-        firstName: clerkUser.firstName,
-        lastName: clerkUser.lastName,
-        imageUrl: clerkUser.imageUrl,
-        primaryEmail: primaryEmail.emailAddress,
-        cachedAt: Date.now(),
-      };
-      await setClerkUserInCache(clerkUserId, cachedClerk);
-
-      await withRetry(() =>
-        db.insert(users).values({
-          id: cachedClerk!.id,
-          email: cachedClerk!.primaryEmail,
-          firstName: cachedClerk!.firstName || null,
-          lastName: cachedClerk!.lastName || null,
-          avatarUrl: cachedClerk!.imageUrl || null,
-        })
-        .onConflictDoUpdate({
-          target: users.id,
-          set: {
-            email: cachedClerk!.primaryEmail,
-            firstName: cachedClerk!.firstName || null,
-            lastName: cachedClerk!.lastName || null,
-            avatarUrl: cachedClerk!.imageUrl || null,
-            updatedAt: sql`now()`,
-          }
-        })
-      );
-    }
-
-    let cachedDb = await getDbUserFromCache(clerkUserId);
-    let tenantId: string | null;
-
-    if (cachedDb) {
-      tenantId = cachedDb.currentTenantId || cachedDb.tenantId;
-    } else {
-      const [dbUser, userTenant] = await withRetry(() =>
-        Promise.all([
-          db.select({ currentTenantId: users.currentTenantId }).from(users).where(eq(users.id, clerkUserId)).limit(1),
-          db.select({ tenantId: tenantUsers.tenantId }).from(tenantUsers).where(eq(tenantUsers.userId, clerkUserId)).limit(1),
-        ])
-      );
-      
-      const currentTenantId = dbUser[0]?.currentTenantId || null;
-      const firstTenantId = userTenant.length > 0 ? userTenant[0].tenantId : null;
-      
-      cachedDb = {
-        currentTenantId,
-        tenantId: firstTenantId,
-        cachedAt: Date.now(),
-      };
-      await setDbUserInCache(clerkUserId, cachedDb);
-      
-      tenantId = currentTenantId || firstTenantId;
-    }
-
-    await withRetry(() =>
-      db.execute(
-        tenantId
-          ? sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true), set_config('app.current_tenant_id', ${tenantId}, true)`
-          : sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`
-      )
-    );
-    
-    req.user = {
-      id: cachedClerk.id,
-      username: cachedClerk.firstName && cachedClerk.lastName 
-        ? `${cachedClerk.firstName} ${cachedClerk.lastName}` 
-        : cachedClerk.firstName || cachedClerk.lastName || cachedClerk.primaryEmail || '',
-      email: cachedClerk.primaryEmail || '',
-      tier: 'basic',
-      tenantId: tenantId || undefined,
     };
+
+    const total = Object.values(timings).reduce((a, b) => a + b, 0);
+    if (total > 1000) {
+      console.warn(`[Auth] Slow identity ${total}ms: ${JSON.stringify(timings)} ${req.method} ${req.path}`);
+    }
 
     next();
   } catch (error) {

@@ -46,7 +46,8 @@ import { stripeService } from './stripeService';
 import { 
   authenticateClerk, 
   authorizeUser,
-  invalidateUserCache
+  invalidateUserCache,
+  authenticateClerkDeferRLS
 } from './clerk-auth';
 import { createClerkClient } from "@clerk/backend";
 import { createSafeSocialAccounts, createSafeSocialAccount } from '@shared/types';
@@ -456,7 +457,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
-  app.get("/api/tenants/current", authenticateClerk, async (req, res) => {
+  app.get("/api/tenants/current", authenticateClerkDeferRLS, async (req, res) => {
     try {
       const userId = req.user!.id;
       const cacheKey = `tenant_current:${userId}`;
@@ -465,6 +466,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json(cached);
       }
 
+      await req.ensureRLS!();
       const user = await db
         .select()
         .from(users)
@@ -1736,7 +1738,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // REAL Frontend-specific endpoints (replacing mock data)
-  app.get("/api/social/accounts", authenticateClerk, async (req, res) => {
+  app.get("/api/social/accounts", authenticateClerkDeferRLS, async (req, res) => {
     try {
       const tenantId = req.user?.tenantId;
       if (!tenantId) {
@@ -1749,6 +1751,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json(cached);
       }
       
+      await req.ensureRLS!();
       const sharedProfiles = await db.select({
         id: socialProfiles.id,
         platform: socialProfiles.platform,
@@ -2824,7 +2827,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // GET /api/post-approvals/count - Lightweight pending count endpoint for sidebar
-  app.get("/api/post-approvals/count", authenticateClerk, async (req, res) => {
+  app.get("/api/post-approvals/count", authenticateClerkDeferRLS, async (req, res) => {
     try {
       const tenantId = req.user?.tenantId;
       if (!tenantId) {
@@ -2837,6 +2840,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json(cached);
       }
       
+      await req.ensureRLS!();
       const countResult = await db
         .select({ count: sql<number>`count(*)` })
         .from(postApprovals)
@@ -3248,7 +3252,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   
   // GET /api/notifications - List all notifications for user
-  app.get("/api/notifications", authenticateClerk, async (req, res) => {
+  app.get("/api/notifications", authenticateClerkDeferRLS, async (req, res) => {
     try {
       const { unreadOnly } = req.query;
       const tenantId = req.user?.tenantId;
@@ -3264,6 +3268,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json(cached);
       }
       
+      await req.ensureRLS!();
       const notifs = await storage.getNotifications(tenantId, userId, unreadOnly === 'true');
       
       const result = { notifications: notifs };
@@ -4910,7 +4915,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/content-requests/active", authenticateClerk, async (req, res) => {
+  app.get("/api/content-requests/active", authenticateClerkDeferRLS, async (req, res) => {
     try {
       const tenantId = req.user?.tenantId;
       if (!tenantId) {
@@ -4923,6 +4928,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json(cached);
       }
 
+      await req.ensureRLS!();
       const activeRequests = await db
         .select()
         .from(contentRequests)
