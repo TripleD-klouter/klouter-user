@@ -1,0 +1,96 @@
+2026-02-11 10:40:02.40
+9560fa3b
+System
+system: received signal terminated
+2026-02-11 10:40:02.40
+9560fa3b
+System
+system: received signal terminated
+2026-02-11 10:55:25.52
+9560fa3b
+System
+starting up user application
+2026-02-11 10:55:25.52
+9560fa3b
+System
+starting up user application
+2026-02-11 10:55:25.53
+9560fa3b
+System
+metasidecar: loaded enterprise status from environment is_enterprise=false
+2026-02-11 10:55:25.53
+9560fa3b
+System
+metasidecar: loaded enterprise status from environment is_enterprise=false
+2026-02-11 10:55:25.53
+9560fa3b
+System
+forwarding local port 5000 to external port 80 (mapped as 1104)
+2026-02-11 10:55:25.53
+9560fa3b
+System
+forwarding local port 5000 to external port 80 (mapped as 1104)
+2026-02-11 10:55:26.57
+9560fa3b
+User
+> rest-express@1.0.0 start
+2026-02-11 10:55:26.57
+9560fa3b
+User
+> NODE_ENV=production node dist/index.js
+2026-02-11 10:55:26.57
+9560fa3b
+User
+> rest-express@1.0.0 start
+2026-02-11 10:55:26.57
+9560fa3b
+User
+> NODE_ENV=production node dist/index.js
+2026-02-11 10:55:28.09
+9560fa3b
+User
+[Auth] CLERK_JWT_KEY configured — using networkless JWT verification
+2026-02-11 10:55:28.09
+9560fa3b
+User
+[Auth] CLERK_JWT_KEY configured — using networkless JWT verification
+2026-02-11 10:55:28.09
+9560fa3b
+User
+Initializing Stripe schema...
+2026-02-11 10:55:28.09
+9560fa3b
+User
+Initializing Stripe schema...
+2026-02-11 10:55:29.17
+9560fa3b
+User
+Stripe schema ready
+2026-02-11 10:55:29.17
+9560fa3b
+User
+Stripe schema ready
+2026-02-11 10:55:29.29
+9560fa3b
+User
+at async initStripe (file:///home/runner/workspace/dist/index.js:9549:25)
+2026-02-11 10:55:29.29
+9560fa3b
+User
+Failed to initialize Stripe: Error: Stripe production connection not found
+2026-02-11 10:55:29.29
+9560fa3b
+User
+at async file:///home/runner/workspace/dist/index.js:9566:1
+2026-02-11 10:55:29.29
+9560fa3b
+User
+at async getStripeSecretKey (file:///home/runner/workspace/dist/index.js:1601:25)
+2026-02-11 10:55:29.29
+9560fa3b
+User
+at async file:///home/runner/workspace/dist/index.js:9566:1
+2026-02-11 10:55:29.29
+9560fa3b
+User
+Failed to initialize Stripe: Error: Stripe production connection not found
