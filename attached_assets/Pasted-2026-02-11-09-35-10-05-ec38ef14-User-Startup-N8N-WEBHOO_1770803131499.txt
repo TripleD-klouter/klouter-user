@@ -1,0 +1,80 @@
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST: configured
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS: configured
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS: configured
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST: configured
+2026-02-11 09:35:10.05
+ec38ef14
+User
+9:35:09 AM [express] serving on port 5000
+2026-02-11 09:35:10.05
+ec38ef14
+User
+9:35:09 AM [express] serving on port 5000
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[StaleChecker] Starting (interval: 300s, timeout: 15m)
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[WebhookQueue] Starting processor (poll interval: 5000ms, max retries: 3)
+2026-02-11 09:35:10.05
+ec38ef14
+User
+[TokenRefresh] Starting service (interval: 60m, batch: 50, concurrency: 5)
+2026-02-11 09:35:10.33
+ec38ef14
+User
+[Startup] Redis: connected
+2026-02-11 09:35:41.62
+ec38ef14
+User
+[TokenRefresh] No tokens need refreshing
+2026-02-11 09:35:41.62
+ec38ef14
+User
+[TokenRefresh] No tokens need refreshing
+2026-02-11 09:35:41.92
+ec38ef14
+User
+[TokenRefresh] Cycle complete in 13.9s: 0 success, 0 failed, 0 total
+2026-02-11 09:35:41.92
+ec38ef14
+User
+[TokenRefresh] Cycle complete in 13.9s: 0 success, 0 failed, 0 total
+2026-02-11 09:43:57.87
+ec38ef14
+User
+9:43:57 AM [express] GET /api/config/clerk 304 in 218ms :: {"publishableKey":"pk_test_ZW5hYmxlZC1sYW…
+2026-02-11 09:43:57.87
+ec38ef14
+User
+9:43:57 AM [express] GET /api/config/clerk 304 in 218ms :: {"publishableKey":"pk_test_ZW5hYmxlZC1sYW…
+2026-02-11 09:44:03.65
+ec38ef14
+User
+[Auth] Slow identity 3072ms: {"verifyToken":1,"cacheLookup":107,"clerkApi":241,"dbLookup":2723} GET /api/social/accounts
+2026-02-11 09:44:03.65
+ec38ef14
+User
+[Auth] Slow identity 3071ms: {"verifyToken":0,"cacheLookup":107,"clerkApi":241,"dbLookup":2723} GET /api/notifications
+2026-02-11 09:44:03.65
+ec38ef14
+User
+[Auth] Slow identity 3073ms: {"verifyToken":2,"cacheLookup":107,"clerkApi":241,"dbLookup":2723} GET /api/content-requests/active
+2026-02-11 09:44:03.65
+ec38ef14
+User
+[Auth] Slow identity 3072ms: {"verifyToken":1,"cacheLookup":107,"clerkApi":241,"dbLookup":2723} GET /api/social/accounts
