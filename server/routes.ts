@@ -939,34 +939,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Brand Profile endpoints
   app.get("/api/brand-profiles", authenticateClerk, async (req, res) => {
     try {
-      const user = await db
-        .select()
-        .from(users)
-        .where(eq(users.id, req.user!.id))
-        .limit(1);
-        
-      if (!user.length || !user[0].currentTenantId) {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      // Check if user is admin or tenant_admin
-      const userRole = await db
-        .select({ roleKey: roles.roleKey })
-        .from(tenantUsers)
-        .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
-        .where(
-          and(
-            eq(tenantUsers.userId, req.user!.id),
-            eq(tenantUsers.tenantId, user[0].currentTenantId)
-          )
-        )
-        .limit(1);
+      // Check if user is admin or tenant_admin (use raw SQL to bypass RLS for role check)
+      const userRole = await db.execute(
+        sql`SELECT r.role_key FROM tenant_users tu
+            INNER JOIN roles r ON tu.role_id = r.id
+            WHERE tu.user_id = ${req.user!.id} AND tu.tenant_id = ${tenantId}
+            LIMIT 1`
+      );
       
-      if (!userRole.length || !['admin', 'tenant_admin'].includes(userRole[0].roleKey)) {
+      const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+      if (!roleKey || !['admin', 'tenant_admin'].includes(roleKey)) {
+        console.warn(`[BrandProfile] Access denied for user ${req.user!.id}, role: ${roleKey || 'none'}`);
         return res.status(403).json({ error: "Only administrators can access brand profiles" });
       }
       
-      const brandProfile = await storage.getBrandProfile(user[0].currentTenantId);
+      const brandProfile = await storage.getBrandProfile(tenantId);
       
       if (!brandProfile) {
         return res.status(404).json({ error: "Brand profile not found" });
@@ -981,18 +973,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/brand-profiles", authenticateClerk, async (req, res) => {
     try {
-      const user = await db
-        .select()
-        .from(users)
-        .where(eq(users.id, req.user!.id))
-        .limit(1);
-        
-      if (!user.length || !user[0].currentTenantId) {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
       // Check if brand profile already exists
-      const existingProfile = await storage.getBrandProfile(user[0].currentTenantId);
+      const existingProfile = await storage.getBrandProfile(tenantId);
       if (existingProfile) {
         return res.status(409).json({ error: "Brand profile already exists for this tenant" });
       }
@@ -1001,7 +988,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validatedData = insertBrandProfileSchema.parse(req.body);
       
       const brandProfileData = {
-        tenantId: user[0].currentTenantId,
+        tenantId: tenantId,
         ...validatedData,
       };
       
@@ -1019,30 +1006,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/brand-profiles", authenticateClerk, async (req, res) => {
     try {
-      const user = await db
-        .select()
-        .from(users)
-        .where(eq(users.id, req.user!.id))
-        .limit(1);
-        
-      if (!user.length || !user[0].currentTenantId) {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      // Check if user is admin or tenant_admin
-      const userRole = await db
-        .select({ roleKey: roles.roleKey })
-        .from(tenantUsers)
-        .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
-        .where(
-          and(
-            eq(tenantUsers.userId, req.user!.id),
-            eq(tenantUsers.tenantId, user[0].currentTenantId)
-          )
-        )
-        .limit(1);
+      // Check if user is admin or tenant_admin (use raw SQL to bypass RLS for role check)
+      const userRole = await db.execute(
+        sql`SELECT r.role_key FROM tenant_users tu
+            INNER JOIN roles r ON tu.role_id = r.id
+            WHERE tu.user_id = ${req.user!.id} AND tu.tenant_id = ${tenantId}
+            LIMIT 1`
+      );
       
-      if (!userRole.length || !['admin', 'tenant_admin'].includes(userRole[0].roleKey)) {
+      const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+      if (!roleKey || !['admin', 'tenant_admin'].includes(roleKey)) {
+        console.warn(`[BrandProfile] Update denied for user ${req.user!.id}, role: ${roleKey || 'none'}`);
         return res.status(403).json({ error: "Only administrators can update brand profiles" });
       }
       
@@ -1050,7 +1029,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validatedData = updateBrandProfileSchema.parse(req.body);
       
       const updatedProfile = await storage.updateBrandProfile(
-        user[0].currentTenantId,
+        tenantId,
         validatedData
       );
       
@@ -1071,30 +1050,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Analyze website and extract brand profile using Firecrawl
   app.post("/api/brand-profiles/analyze", authenticateClerk, async (req, res) => {
     try {
-      const user = await db
-        .select()
-        .from(users)
-        .where(eq(users.id, req.user!.id))
-        .limit(1);
-        
-      if (!user.length || !user[0].currentTenantId) {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      // Check if user is admin or tenant_admin
-      const userRole = await db
-        .select({ roleKey: roles.roleKey })
-        .from(tenantUsers)
-        .innerJoin(roles, eq(tenantUsers.roleId, roles.id))
-        .where(
-          and(
-            eq(tenantUsers.userId, req.user!.id),
-            eq(tenantUsers.tenantId, user[0].currentTenantId)
-          )
-        )
-        .limit(1);
+      // Check if user is admin or tenant_admin (use raw SQL to bypass RLS for role check)
+      const userRole = await db.execute(
+        sql`SELECT r.role_key FROM tenant_users tu
+            INNER JOIN roles r ON tu.role_id = r.id
+            WHERE tu.user_id = ${req.user!.id} AND tu.tenant_id = ${tenantId}
+            LIMIT 1`
+      );
       
-      if (!userRole.length || !['admin', 'tenant_admin'].includes(userRole[0].roleKey)) {
+      const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+      if (!roleKey || !['admin', 'tenant_admin'].includes(roleKey)) {
+        console.warn(`[BrandProfile] Analyze denied for user ${req.user!.id}, role: ${roleKey || 'none'}`);
         return res.status(403).json({ error: "Only administrators can analyze websites" });
       }
       
