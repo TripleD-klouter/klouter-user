@@ -1,0 +1,124 @@
+2026-02-25 17:17:13.90
+9560fa3b
+User
+Initializing Stripe schema...
+2026-02-25 17:17:18.24
+9560fa3b
+User
+Stripe schema ready
+2026-02-25 17:17:18.38
+9560fa3b
+User
+at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+2026-02-25 17:17:18.38
+9560fa3b
+User
+Failed to initialize Stripe: Error: Stripe production connection not found
+2026-02-25 17:17:18.38
+9560fa3b
+User
+at async getStripeSync (file:///home/runner/workspace/dist/index.js:1608:23)
+2026-02-25 17:17:18.38
+9560fa3b
+User
+at async initStripe (file:///home/runner/workspace/dist/index.js:9549:25)
+2026-02-25 17:17:18.38
+9560fa3b
+User
+at async file:///home/runner/workspace/dist/index.js:9566:1
+2026-02-25 17:17:18.38
+9560fa3b
+User
+at getCredentials (file:///home/runner/workspace/dist/index.js:1587:11)
+2026-02-25 17:17:18.38
+9560fa3b
+User
+at async getStripeSecretKey (file:///home/runner/workspace/dist/index.js:1601:25)
+2026-02-25 17:17:18.38
+9560fa3b
+User
+Warning: connect.session() MemoryStore is not
+2026-02-25 17:17:18.38
+9560fa3b
+User
+designed for a production environment, as it will leak
+2026-02-25 17:17:18.38
+9560fa3b
+User
+memory, and will not scale past a single process.
+2026-02-25 17:17:18.46
+9560fa3b
+User
+5:17:18 PM [express] serving on port 5000
+2026-02-25 17:17:18.46
+9560fa3b
+User
+[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST: configured
+2026-02-25 17:17:18.46
+9560fa3b
+User
+[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS: configured
+2026-02-25 17:17:18.46
+9560fa3b
+User
+[WebhookQueue] Starting processor (poll interval: 5000ms, max retries: 3)
+2026-02-25 17:17:18.46
+9560fa3b
+User
+[StaleChecker] Starting (interval: 300s, timeout: 15m)
+2026-02-25 17:17:18.46
+9560fa3b
+User
+[TokenRefresh] Starting service (interval: 60m, batch: 50, concurrency: 5)
+2026-02-25 17:17:18.75
+9560fa3b
+User
+[Startup] Redis: connected
+2026-02-25 17:17:20.44
+9560fa3b
+User
+5:17:20 PM [express] GET /api/config/clerk 200 in 228ms :: {"publishableKey":"pk_test_ZW5hYmxlZC1sYW…
+2026-02-25 17:17:28.83
+9560fa3b
+User
+5:17:28 PM [express] GET /api/config/clerk 304 in 218ms :: {"publishableKey":"pk_test_ZW5hYmxlZC1sYW…
+2026-02-25 17:17:28.96
+9560fa3b
+User
+[TokenRefresh] No tokens need refreshing
+2026-02-25 17:17:29.07
+9560fa3b
+User
+[TokenRefresh] Cycle complete in 0.5s: 0 success, 0 failed, 0 total
+2026-02-25 17:17:31.08
+9560fa3b
+User
+5:17:31 PM [express] GET /api/post-approvals/count 200 in 1636ms :: {"count":0}
+2026-02-25 17:17:31.08
+9560fa3b
+User
+5:17:31 PM [express] GET /api/notifications 200 in 1640ms :: {"notifications":[]}
+2026-02-25 17:17:31.08
+9560fa3b
+User
+5:17:31 PM [express] GET /api/social/accounts 200 in 1645ms :: {"accounts":[]}
+2026-02-25 17:17:31.41
+9560fa3b
+User
+5:17:31 PM [express] GET /api/tenants/current 200 in 1933ms :: {"tenant":{"id":"99a67037-d52c-4a05-b…
+2026-02-25 17:17:32.19
+9560fa3b
+User
+5:17:32 PM [express] GET /api/tenants/onboarding-status 200 in 492ms :: {"completed":false,"currentS…
+2026-02-25 17:17:35.13
+9560fa3b
+User
+5:17:35 PM [express] GET /api/content-requests/active 200 in 723ms :: {"activeRequests":[],"recently…
+2026-02-25 17:17:47.37
+9560fa3b
+User
+[BrandProfile] Analyze denied for user user_38vvEIKIV5AC9fJi2FlIFKdlVOq, role: none
+2026-02-25 17:17:47.38
+9560fa3b
+User
+5:17:47 PM [express] POST /api/brand-profiles/analyze 403 in 543ms :: {"error":"Only administrators …
