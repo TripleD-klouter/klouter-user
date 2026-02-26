@@ -1,3 +1,14 @@
+// Catch unhandled rejections and exceptions before they silently kill the process
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[Fatal] Unhandled promise rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Fatal] Uncaught exception:', err);
+});
+process.on('exit', (code) => {
+  console.error(`[Fatal] Process exiting with code ${code}, stack: ${new Error().stack}`);
+});
+
 import express, { type Request, Response, NextFunction } from "express";
 import compression from "compression";
 import session from "express-session";
@@ -36,7 +47,6 @@ async function setupViteExpress5(app: Express, server: Server) {
       ...viteLogger,
       error: (msg, options) => {
         viteLogger.error(msg, options);
-        process.exit(1);
       },
     },
     server: serverOptions,
@@ -134,9 +144,6 @@ async function initStripe() {
   }
 }
 
-// Run Stripe migrations synchronously before server starts so runMigrations
-// can complete cleanly (it may call process.exit internally on some versions)
-await initStripe();
 
 // CRITICAL: Register Stripe webhook route BEFORE express.json()
 // Webhook needs raw Buffer for signature verification
@@ -238,6 +245,9 @@ app.use((req, res, next) => {
     host: "0.0.0.0",
   }, () => {
     log(`serving on port ${port}`);
+
+    // Fire Stripe init AFTER port is bound so health probes don't race with it
+    initStripe().catch(err => console.error('[Startup] Stripe init failed:', err));
     
     // Log N8N webhook configuration status
     console.log('[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST:', process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST ? 'configured' : 'NOT CONFIGURED');
