@@ -1,13 +1,3 @@
-// Catch unhandled rejections and exceptions before they silently kill the process
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('[Fatal] Unhandled promise rejection:', reason);
-});
-process.on('uncaughtException', (err) => {
-  console.error('[Fatal] Uncaught exception:', err);
-});
-process.on('exit', (code) => {
-  console.error(`[Fatal] Process exiting with code ${code}, stack: ${new Error().stack}`);
-});
 
 import express, { type Request, Response, NextFunction } from "express";
 import compression from "compression";
@@ -22,7 +12,8 @@ import { startStaleRequestChecker, stopStaleRequestChecker } from "./staleReques
 import { stopSSE } from "./notificationSSE";
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
-import { createServer as createViteServer, createLogger } from "vite";
+import { createServer as createViteServer } from "vite";
+import tailwindcss from "@tailwindcss/vite";
 import viteConfig from "../vite.config";
 import { nanoid } from "nanoid";
 import fs from "fs";
@@ -30,7 +21,24 @@ import path from "path";
 import type { Server } from "http";
 import type { Express } from "express";
 
-const viteLogger = createLogger();
+// Safe process-level guards — use imported `fs`, never require() in ESM
+// Prevents Node 15+ default behaviour of exiting on unhandled rejections
+process.on('unhandledRejection', (reason: unknown) => {
+  const msg = reason instanceof Error ? reason.stack : String(reason);
+  // Filter noisy Vite/esbuild EPIPE errors that occur during HMR restarts
+  if (typeof msg === 'string' && (msg.includes('EPIPE') || msg.includes('write EPIPE'))) return;
+  console.error('[UnhandledRejection]', msg);
+});
+
+process.on('uncaughtException', (err: Error) => {
+  // esbuild "service stopped" during HMR restart is expected — ignore it
+  if (err.message?.includes('The service was stopped') || err.message?.includes('EPIPE')) return;
+  console.error('[UncaughtException]', err.stack ?? err.message);
+});
+
+process.on('exit', (code) => {
+  fs.writeFileSync('/tmp/server-exit.log', `exit code=${code} pid=${process.pid} time=${new Date().toISOString()}\n`);
+});
 
 // Express 5 compatible version of setupVite
 async function setupViteExpress5(app: Express, server: Server) {
@@ -43,13 +51,39 @@ async function setupViteExpress5(app: Express, server: Server) {
   const vite = await createViteServer({
     ...viteConfig,
     configFile: false,
-    customLogger: {
-      ...viteLogger,
-      error: (msg, options) => {
-        viteLogger.error(msg, options);
+    plugins: [
+      tailwindcss(),
+      // Exclude heavy dev-only plugins to keep memory within the 3GB headroom
+      // available after pid2 occupies ~5GB of the 8GB cgroup limit.
+      // - cartographer: Replit builder UI — not needed for app functionality
+      // - runtimeErrorOverlay: WebSocket + module-tracking overhead
+      ...((viteConfig.plugins as any[]) ?? []).filter(
+        (p: any) => p?.name !== '@replit/vite-plugin-cartographer' && p?.name !== 'runtime-error-plugin'
+      ),
+    ],
+    server: {
+      ...serverOptions,
+      watch: {
+        // Override CHOKIDAR_USEPOLLING env var — native fs.watch is less
+        // CPU-intensive than polling and avoids the Replit polling overload
+        usePolling: false,
+        ignored: ['**/node_modules/**', '**/.git/**', '**/dist/**'],
       },
     },
-    server: serverOptions,
+    // noDiscovery avoids esbuild scanning all of node_modules on cold start,
+    // preventing the memory spike that triggers pid2 SIGKILL.
+    // react-dom/client is required separately from react-dom because main.tsx
+    // uses `import { createRoot } from 'react-dom/client'`.
+    optimizeDeps: {
+      noDiscovery: true,
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+      ],
+    },
     appType: "custom",
   });
 
