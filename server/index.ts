@@ -1,4 +1,3 @@
-
 import express, { type Request, Response, NextFunction } from "express";
 import compression from "compression";
 import session from "express-session";
@@ -12,8 +11,7 @@ import { startStaleRequestChecker, stopStaleRequestChecker } from "./staleReques
 import { stopSSE } from "./notificationSSE";
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
-import { createServer as createViteServer } from "vite";
-import tailwindcss from "@tailwindcss/vite";
+import { createServer as createViteServer, createLogger } from "vite";
 import viteConfig from "../vite.config";
 import { nanoid } from "nanoid";
 import fs from "fs";
@@ -21,24 +19,7 @@ import path from "path";
 import type { Server } from "http";
 import type { Express } from "express";
 
-// Safe process-level guards — use imported `fs`, never require() in ESM
-// Prevents Node 15+ default behaviour of exiting on unhandled rejections
-process.on('unhandledRejection', (reason: unknown) => {
-  const msg = reason instanceof Error ? reason.stack : String(reason);
-  // Filter noisy Vite/esbuild EPIPE errors that occur during HMR restarts
-  if (typeof msg === 'string' && (msg.includes('EPIPE') || msg.includes('write EPIPE'))) return;
-  console.error('[UnhandledRejection]', msg);
-});
-
-process.on('uncaughtException', (err: Error) => {
-  // esbuild "service stopped" during HMR restart is expected — ignore it
-  if (err.message?.includes('The service was stopped') || err.message?.includes('EPIPE')) return;
-  console.error('[UncaughtException]', err.stack ?? err.message);
-});
-
-process.on('exit', (code) => {
-  fs.writeFileSync('/tmp/server-exit.log', `exit code=${code} pid=${process.pid} time=${new Date().toISOString()}\n`);
-});
+const viteLogger = createLogger();
 
 // Express 5 compatible version of setupVite
 async function setupViteExpress5(app: Express, server: Server) {
@@ -51,39 +32,14 @@ async function setupViteExpress5(app: Express, server: Server) {
   const vite = await createViteServer({
     ...viteConfig,
     configFile: false,
-    plugins: [
-      tailwindcss(),
-      // Exclude heavy dev-only plugins to keep memory within the 3GB headroom
-      // available after pid2 occupies ~5GB of the 8GB cgroup limit.
-      // - cartographer: Replit builder UI — not needed for app functionality
-      // - runtimeErrorOverlay: WebSocket + module-tracking overhead
-      ...((viteConfig.plugins as any[]) ?? []).filter(
-        (p: any) => p?.name !== '@replit/vite-plugin-cartographer' && p?.name !== 'runtime-error-plugin'
-      ),
-    ],
-    server: {
-      ...serverOptions,
-      watch: {
-        // Override CHOKIDAR_USEPOLLING env var — native fs.watch is less
-        // CPU-intensive than polling and avoids the Replit polling overload
-        usePolling: false,
-        ignored: ['**/node_modules/**', '**/.git/**', '**/dist/**'],
+    customLogger: {
+      ...viteLogger,
+      error: (msg, options) => {
+        viteLogger.error(msg, options);
+        process.exit(1);
       },
     },
-    // noDiscovery avoids esbuild scanning all of node_modules on cold start,
-    // preventing the memory spike that triggers pid2 SIGKILL.
-    // react-dom/client is required separately from react-dom because main.tsx
-    // uses `import { createRoot } from 'react-dom/client'`.
-    optimizeDeps: {
-      noDiscovery: true,
-      include: [
-        'react',
-        'react-dom',
-        'react-dom/client',
-        'react/jsx-runtime',
-        'react/jsx-dev-runtime',
-      ],
-    },
+    server: serverOptions,
     appType: "custom",
   });
 
@@ -134,12 +90,6 @@ function serveStaticExpress5(app: Express) {
 
 const app = express();
 
-// Health check endpoint — must be registered before any other middleware
-// so Replit's health probes get an immediate 200 during startup
-app.get('/health', (_req, res) => {
-  res.status(200).json({ status: 'ok' });
-});
-
 // Initialize Stripe schema and sync data on startup
 async function initStripe() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -178,6 +128,8 @@ async function initStripe() {
   }
 }
 
+// Initialize Stripe on startup
+await initStripe();
 
 // CRITICAL: Register Stripe webhook route BEFORE express.json()
 // Webhook needs raw Buffer for signature verification
@@ -279,14 +231,11 @@ app.use((req, res, next) => {
     host: "0.0.0.0",
   }, () => {
     log(`serving on port ${port}`);
-
-    // Fire Stripe init AFTER port is bound so health probes don't race with it
-    initStripe().catch(err => console.error('[Startup] Stripe init failed:', err));
     
     // Log N8N webhook configuration status
     console.log('[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST:', process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST ? 'configured' : 'NOT CONFIGURED');
     console.log('[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS:', process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS ? 'configured' : 'NOT CONFIGURED');
-
+    
     tokenRefreshService.start(60);
     startWebhookQueueProcessor();
     startStaleRequestChecker();

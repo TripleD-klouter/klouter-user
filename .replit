@@ -41,12 +41,9 @@ args = "Start application"
 name = "Start application"
 author = "agent"
 
-[workflows.workflow.metadata]
-outputType = "webview"
-
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "npm run build && npm run start"
+args = "npm run dev"
 waitForPort = 5000
 
 [agent]

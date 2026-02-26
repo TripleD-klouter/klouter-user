@@ -282,8 +282,8 @@ async function setRLS(clerkUserId: string, tenantId: string | null): Promise<num
   await withRetry(() =>
     db.execute(
       tenantId
-        ? sql`SELECT set_config('app.current_user_id', ${clerkUserId}, false), set_config('app.current_tenant_id', ${tenantId}, false)`
-        : sql`SELECT set_config('app.current_user_id', ${clerkUserId}, false)`
+        ? sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true), set_config('app.current_tenant_id', ${tenantId}, true)`
+        : sql`SELECT set_config('app.current_user_id', ${clerkUserId}, true)`
     )
   );
   return Date.now() - t0;
