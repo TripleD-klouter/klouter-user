@@ -944,9 +944,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      // Check if user is admin or tenant_admin (use raw SQL to bypass RLS for role check)
+      // Check if user is admin or tenant_admin — set RLS config inline so it runs
+      // on the same connection as the query (connection pool safe)
       const userRole = await db.execute(
-        sql`SELECT r.role_key FROM tenant_users tu
+        sql`WITH ctx AS (
+              SELECT set_config('app.current_user_id', ${req.user!.id}, false),
+                     set_config('app.current_tenant_id', ${tenantId}, false)
+            )
+            SELECT r.role_key FROM ctx, tenant_users tu
             INNER JOIN roles r ON tu.role_id = r.id
             WHERE tu.user_id = ${req.user!.id} AND tu.tenant_id = ${tenantId}
             LIMIT 1`
@@ -1011,9 +1016,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      // Check if user is admin or tenant_admin (use raw SQL to bypass RLS for role check)
+      // Check if user is admin or tenant_admin — set RLS config inline so it runs
+      // on the same connection as the query (connection pool safe)
       const userRole = await db.execute(
-        sql`SELECT r.role_key FROM tenant_users tu
+        sql`WITH ctx AS (
+              SELECT set_config('app.current_user_id', ${req.user!.id}, false),
+                     set_config('app.current_tenant_id', ${tenantId}, false)
+            )
+            SELECT r.role_key FROM ctx, tenant_users tu
             INNER JOIN roles r ON tu.role_id = r.id
             WHERE tu.user_id = ${req.user!.id} AND tu.tenant_id = ${tenantId}
             LIMIT 1`
@@ -1055,9 +1065,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Tenant not found" });
       }
       
-      // Check if user is admin or tenant_admin (use raw SQL to bypass RLS for role check)
+      // Check if user is admin or tenant_admin — set RLS config inline so it runs
+      // on the same connection as the query (connection pool safe)
       const userRole = await db.execute(
-        sql`SELECT r.role_key FROM tenant_users tu
+        sql`WITH ctx AS (
+              SELECT set_config('app.current_user_id', ${req.user!.id}, false),
+                     set_config('app.current_tenant_id', ${tenantId}, false)
+            )
+            SELECT r.role_key FROM ctx, tenant_users tu
             INNER JOIN roles r ON tu.role_id = r.id
             WHERE tu.user_id = ${req.user!.id} AND tu.tenant_id = ${tenantId}
             LIMIT 1`

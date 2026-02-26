@@ -90,6 +90,12 @@ function serveStaticExpress5(app: Express) {
 
 const app = express();
 
+// Health check endpoint — must be registered before any other middleware
+// so Replit's health probes get an immediate 200 during startup
+app.get('/health', (_req, res) => {
+  res.status(200).json({ status: 'ok' });
+});
+
 // Initialize Stripe schema and sync data on startup
 async function initStripe() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -128,8 +134,8 @@ async function initStripe() {
   }
 }
 
-// Initialize Stripe on startup
-await initStripe();
+// Stripe is initialized asynchronously after server starts listening
+// so the port binds immediately and health probes succeed during startup
 
 // CRITICAL: Register Stripe webhook route BEFORE express.json()
 // Webhook needs raw Buffer for signature verification
@@ -235,6 +241,9 @@ app.use((req, res, next) => {
     // Log N8N webhook configuration status
     console.log('[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST:', process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST ? 'configured' : 'NOT CONFIGURED');
     console.log('[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS:', process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS ? 'configured' : 'NOT CONFIGURED');
+
+    // Initialize Stripe asynchronously after port is bound so health probes pass during startup
+    initStripe();
     
     tokenRefreshService.start(60);
     startWebhookQueueProcessor();
