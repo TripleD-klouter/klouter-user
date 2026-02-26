@@ -134,8 +134,9 @@ async function initStripe() {
   }
 }
 
-// Stripe is initialized asynchronously after server starts listening
-// so the port binds immediately and health probes succeed during startup
+// Run Stripe migrations synchronously before server starts so runMigrations
+// can complete cleanly (it may call process.exit internally on some versions)
+await initStripe();
 
 // CRITICAL: Register Stripe webhook route BEFORE express.json()
 // Webhook needs raw Buffer for signature verification
@@ -242,9 +243,6 @@ app.use((req, res, next) => {
     console.log('[Startup] N8N_WEBHOOK_GENERATE_SINGLE_POST:', process.env.N8N_WEBHOOK_GENERATE_SINGLE_POST ? 'configured' : 'NOT CONFIGURED');
     console.log('[Startup] N8N_WEBHOOK_GENERATE_BATCH_POSTS:', process.env.N8N_WEBHOOK_GENERATE_BATCH_POSTS ? 'configured' : 'NOT CONFIGURED');
 
-    // Initialize Stripe asynchronously after port is bound so health probes pass during startup
-    initStripe();
-    
     tokenRefreshService.start(60);
     startWebhookQueueProcessor();
     startStaleRequestChecker();
