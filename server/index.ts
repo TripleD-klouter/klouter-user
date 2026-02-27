@@ -12,6 +12,7 @@ import { stopSSE } from "./notificationSSE";
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
 import { createServer as createViteServer, createLogger } from "vite";
+import tailwindVite from "@tailwindcss/vite";
 import viteConfig from "../vite.config";
 import { nanoid } from "nanoid";
 import fs from "fs";
@@ -31,6 +32,7 @@ async function setupViteExpress5(app: Express, server: Server) {
 
   const vite = await createViteServer({
     ...viteConfig,
+    plugins: [...(Array.isArray(viteConfig.plugins) ? viteConfig.plugins : []), tailwindVite()],
     configFile: false,
     customLogger: {
       ...viteLogger,
