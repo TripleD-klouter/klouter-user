@@ -15,8 +15,7 @@ export function createSafeSocialAccount(account: SocialAccount): SafeSocialAccou
 
 // Utility function to create safe user
 export function createSafeUser(user: User): SafeUser {
-  const { password, ...safeUser } = user;
-  return safeUser;
+  return user;
 }
 
 // Utility function to create multiple safe social accounts

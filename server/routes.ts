@@ -952,7 +952,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             LIMIT 1`
       );
       
-      const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+      const roleKey = userRole?.[0]?.role_key as string | undefined;
       if (!roleKey || !['admin', 'tenant_admin'].includes(roleKey)) {
         console.warn(`[BrandProfile] Access denied for user ${req.user!.id}, role: ${roleKey || 'none'}`);
         return res.status(403).json({ error: "Only administrators can access brand profiles" });
@@ -1019,7 +1019,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             LIMIT 1`
       );
       
-      const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+      const roleKey = userRole?.[0]?.role_key as string | undefined;
       if (!roleKey || !['admin', 'tenant_admin'].includes(roleKey)) {
         console.warn(`[BrandProfile] Update denied for user ${req.user!.id}, role: ${roleKey || 'none'}`);
         return res.status(403).json({ error: "Only administrators can update brand profiles" });
@@ -1063,7 +1063,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             LIMIT 1`
       );
       
-      const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+      const roleKey = userRole?.[0]?.role_key as string | undefined;
       if (!roleKey || !['admin', 'tenant_admin'].includes(roleKey)) {
         console.warn(`[BrandProfile] Analyze denied for user ${req.user!.id}, role: ${roleKey || 'none'}`);
         return res.status(403).json({ error: "Only administrators can analyze websites" });

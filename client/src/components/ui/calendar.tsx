@@ -52,12 +52,12 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        IconLeft: ({ className, ...props }) => (
-          <ChevronLeft className={cn("h-4 w-4", className)} {...props} />
-        ),
-        IconRight: ({ className, ...props }) => (
-          <ChevronRight className={cn("h-4 w-4", className)} {...props} />
-        ),
+        Chevron: ({ orientation, ...props }: { orientation?: string } & React.SVGProps<SVGSVGElement>) =>
+          orientation === "left" ? (
+            <ChevronLeft className="h-4 w-4" {...(props as React.SVGProps<SVGSVGElement>)} />
+          ) : (
+            <ChevronRight className="h-4 w-4" {...(props as React.SVGProps<SVGSVGElement>)} />
+          ),
       }}
       {...props}
     />

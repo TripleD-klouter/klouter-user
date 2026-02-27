@@ -247,7 +247,7 @@ const statusVariants = {
 
 // ─── Calendar Tab Component ─────────────────────────────────────────────────
 
-function CalendarTab() {
+function CalendarTab({ onOpenScheduleDialog }: { onOpenScheduleDialog: () => void }) {
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   const { data: calendarAll, isLoading } = useQuery<{
@@ -348,7 +348,7 @@ function CalendarTab() {
                 <CalendarIcon className="mx-auto h-12 w-12 mb-4" />
                 <h3 className="text-lg font-medium mb-2">No Scheduled Posts</h3>
                 <p className="text-sm mb-4">Start by scheduling your first post to see it appear here.</p>
-                <Button variant="outline" data-testid="button-create-first-post" onClick={() => setIsScheduleBatchDialogOpen(true)}>
+                <Button variant="outline" data-testid="button-create-first-post" onClick={onOpenScheduleDialog}>
                   <Plus className="mr-2 h-4 w-4" />
                   Schedule Your First Post
                 </Button>
@@ -1998,7 +1998,7 @@ export default function Posts() {
         <HelpTooltip content="Use Calendar to schedule posts, List to browse your post history, and Approvals to review AI-generated content before publishing." />
 
         <TabsContent value="calendar" className="mt-6">
-          <CalendarTab />
+          <CalendarTab onOpenScheduleDialog={() => setIsScheduleBatchDialogOpen(true)} />
         </TabsContent>
 
         <TabsContent value="list" className="mt-6">

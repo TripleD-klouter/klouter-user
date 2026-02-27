@@ -1,9 +1,9 @@
 import { OnboardingWizard } from "../OnboardingWizard";
 
 export default function OnboardingWizardExample() {
-  const handleComplete = (data: any) => {
-    console.log("Onboarding completed with data:", data);
-    alert("Onboarding completed! Check console for data.");
+  const handleComplete = () => {
+    console.log("Onboarding completed");
+    alert("Onboarding completed!");
   };
 
   return <OnboardingWizard onComplete={handleComplete} />;

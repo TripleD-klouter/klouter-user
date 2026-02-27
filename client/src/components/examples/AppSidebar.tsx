@@ -12,12 +12,6 @@ export default function AppSidebarExample() {
       <div className="flex h-screen w-full">
         <AppSidebar 
           currentPath="/compose"
-          connectedAccounts={{
-            linkedin: 2,
-            twitter: 1,
-            instagram: 0,
-            facebook: 1
-          }}
           tier="premium"
         />
         <div className="flex-1 p-6">

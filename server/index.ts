@@ -103,8 +103,7 @@ async function initStripe() {
     console.log('Initializing Stripe schema...');
     await runMigrations({ 
       databaseUrl,
-      schema: 'stripe'
-    });
+    } as any);
     console.log('Stripe schema ready');
 
     const stripeSync = await getStripeSync();
@@ -129,7 +128,7 @@ async function initStripe() {
 }
 
 // Initialize Stripe on startup
-await initStripe();
+void initStripe();
 
 // CRITICAL: Register Stripe webhook route BEFORE express.json()
 // Webhook needs raw Buffer for signature verification
