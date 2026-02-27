@@ -1,0 +1,177 @@
+~/workspace$ pnpm run check
+
+> rest-express@1.0.0 check /home/runner/workspace
+> tsc
+
+client/src/components/ObjectUploader.tsx:5:10 - error TS2305: Module '"@uppy/react"' has no exported member 'DashboardModal'.
+
+5 import { DashboardModal } from "@uppy/react";
+           ~~~~~~~~~~~~~~
+
+client/src/components/examples/AppSidebar.tsx:15:11 - error TS2322: Type '{ currentPath: string; connectedAccounts: { linkedin: number; twitter: number; instagram: number; facebook: number; }; tier: "premium"; }' is not assignable to type 'IntrinsicAttributes & AppSidebarProps'.
+  Property 'connectedAccounts' does not exist on type 'IntrinsicAttributes & AppSidebarProps'.
+
+15           connectedAccounts={{
+             ~~~~~~~~~~~~~~~~~
+
+client/src/components/examples/OnboardingWizard.tsx:9:28 - error TS2322: Type '(data: any) => void' is not assignable to type '() => void'.
+  Target signature provides too few arguments. Expected 1 or more, but got 0.
+
+9   return <OnboardingWizard onComplete={handleComplete} />;
+                             ~~~~~~~~~~
+
+  client/src/components/OnboardingWizard.tsx:32:3
+    32   onComplete: () => void;
+         ~~~~~~~~~~
+    The expected type comes from property 'onComplete' which is declared here on type 'IntrinsicAttributes & OnboardingWizardProps'
+
+client/src/components/examples/PostComposer.tsx:11:24 - error TS2322: Type '{ connectedAccounts: ({ platform: "linkedin"; accountName: string; isConnected: boolean; } | { platform: "twitter"; accountName: string; isConnected: boolean; } | { platform: "instagram"; accountName: string; isConnected: boolean; } | { ...; })[]; }' is not assignable to type 'IntrinsicAttributes'.
+  Property 'connectedAccounts' does not exist on type 'IntrinsicAttributes'.
+
+11   return <PostComposer connectedAccounts={connectedAccounts} />;
+                          ~~~~~~~~~~~~~~~~~
+
+client/src/components/ui/calendar.tsx:55:9 - error TS2353: Object literal may only specify known properties, and 'IconLeft' does not exist in type 'Partial<CustomComponents>'.
+
+55         IconLeft: ({ className, ...props }) => (
+           ~~~~~~~~
+
+  node_modules/.pnpm/react-day-picker@9.14.0_react@19.2.4/node_modules/react-day-picker/dist/esm/types/props.d.ts:294:5
+    294     components?: Partial<CustomComponents>;
+            ~~~~~~~~~~
+    The expected type comes from property 'components' which is declared here on type 'IntrinsicAttributes & DayPickerProps'
+
+client/src/components/ui/calendar.tsx:55:22 - error TS7031: Binding element 'className' implicitly has an 'any' type.
+
+55         IconLeft: ({ className, ...props }) => (
+                        ~~~~~~~~~
+
+client/src/components/ui/calendar.tsx:58:23 - error TS7031: Binding element 'className' implicitly has an 'any' type.
+
+58         IconRight: ({ className, ...props }) => (
+                         ~~~~~~~~~
+
+client/src/components/ui/chart.tsx:119:7 - error TS2339: Property 'payload' does not exist on type 'Omit<Omit<Props<ValueType, NameType>, PropertiesReadFromContext> & { active?: boolean | undefined; allowEscapeViewBox?: AllowInDimension | undefined; ... 24 more ...; wrapperStyle?: CSSProperties | undefined; } & ClassAttributes<...> & HTMLAttributes<...> & { ...; }, "ref">'.
+
+119       payload,
+          ~~~~~~~
+
+client/src/components/ui/chart.tsx:124:7 - error TS2339: Property 'label' does not exist on type 'Omit<Omit<Props<ValueType, NameType>, PropertiesReadFromContext> & { active?: boolean | undefined; allowEscapeViewBox?: AllowInDimension | undefined; ... 24 more ...; wrapperStyle?: CSSProperties | undefined; } & ClassAttributes<...> & HTMLAttributes<...> & { ...; }, "ref">'.
+
+124       label,
+          ~~~~~
+
+client/src/components/ui/chart.tsx:188:25 - error TS7006: Parameter 'item' implicitly has an 'any' type.
+
+188           {payload.map((item, index) => {
+                            ~~~~
+
+client/src/components/ui/chart.tsx:188:31 - error TS7006: Parameter 'index' implicitly has an 'any' type.
+
+188           {payload.map((item, index) => {
+                                  ~~~~~
+
+client/src/components/ui/chart.tsx:264:41 - error TS2344: Type '"payload" | "verticalAlign"' does not satisfy the constraint '"string" | "method" | "filter" | "fill" | "values" | "slot" | "style" | "clipPath" | "mask" | "path" | "key" | "type" | "suppressHydrationWarning" | "className" | "id" | "lang" | ... 433 more ... | "onBBoxUpdate"'.
+  Type '"payload"' is not assignable to type '"string" | "method" | "filter" | "fill" | "values" | "slot" | "style" | "clipPath" | "mask" | "path" | "key" | "type" | "suppressHydrationWarning" | "className" | "id" | "lang" | ... 433 more ... | "onBBoxUpdate"'.
+
+264     Pick<RechartsPrimitive.LegendProps, "payload" | "verticalAlign"> & {
+                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+client/src/components/ui/chart.tsx:275:19 - error TS2339: Property 'length' does not exist on type '{}'.
+
+275     if (!payload?.length) {
+                      ~~~~~~
+
+client/src/components/ui/chart.tsx:288:18 - error TS2339: Property 'map' does not exist on type '{}'.
+
+288         {payload.map((item) => {
+                     ~~~
+
+client/src/components/ui/chart.tsx:288:23 - error TS7006: Parameter 'item' implicitly has an 'any' type.
+
+288         {payload.map((item) => {
+                          ~~~~
+
+client/src/components/ui/resizable.tsx:11:51 - error TS2339: Property 'PanelGroup' does not exist on type 'typeof import("/home/runner/workspace/node_modules/.pnpm/react-resizable-panels@4.6.5_react-dom@19.2.4_react@19.2.4__react@19.2.4/node_modules/react-resizable-panels/dist/react-resizable-panels")'.
+
+11 }: React.ComponentProps<typeof ResizablePrimitive.PanelGroup>) => (
+                                                     ~~~~~~~~~~
+
+client/src/components/ui/resizable.tsx:12:23 - error TS2339: Property 'PanelGroup' does not exist on type 'typeof import("/home/runner/workspace/node_modules/.pnpm/react-resizable-panels@4.6.5_react-dom@19.2.4_react@19.2.4__react@19.2.4/node_modules/react-resizable-panels/dist/react-resizable-panels")'.
+
+12   <ResizablePrimitive.PanelGroup
+                         ~~~~~~~~~~
+
+client/src/components/ui/resizable.tsx:27:51 - error TS2339: Property 'PanelResizeHandle' does not exist on type 'typeof import("/home/runner/workspace/node_modules/.pnpm/react-resizable-panels@4.6.5_react-dom@19.2.4_react@19.2.4__react@19.2.4/node_modules/react-resizable-panels/dist/react-resizable-panels")'.
+
+27 }: React.ComponentProps<typeof ResizablePrimitive.PanelResizeHandle> & {
+                                                     ~~~~~~~~~~~~~~~~~
+
+client/src/components/ui/resizable.tsx:30:23 - error TS2339: Property 'PanelResizeHandle' does not exist on type 'typeof import("/home/runner/workspace/node_modules/.pnpm/react-resizable-panels@4.6.5_react-dom@19.2.4_react@19.2.4__react@19.2.4/node_modules/react-resizable-panels/dist/react-resizable-panels")'.
+
+30   <ResizablePrimitive.PanelResizeHandle
+                         ~~~~~~~~~~~~~~~~~
+
+client/src/components/ui/resizable.tsx:42:24 - error TS2339: Property 'PanelResizeHandle' does not exist on type 'typeof import("/home/runner/workspace/node_modules/.pnpm/react-resizable-panels@4.6.5_react-dom@19.2.4_react@19.2.4__react@19.2.4/node_modules/react-resizable-panels/dist/react-resizable-panels")'.
+
+42   </ResizablePrimitive.PanelResizeHandle>
+                          ~~~~~~~~~~~~~~~~~
+
+client/src/pages/Posts.tsx:351:97 - error TS2552: Cannot find name 'setIsScheduleBatchDialogOpen'. Did you mean 'ScheduleBatchDialog'?
+
+351                 <Button variant="outline" data-testid="button-create-first-post" onClick={() => setIsScheduleBatchDialogOpen(true)}>
+                                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+server/index.ts:106:7 - error TS2353: Object literal may only specify known properties, and 'schema' does not exist in type 'MigrationConfig'.
+
+106       schema: 'stripe'
+          ~~~~~~
+
+server/index.ts:132:1 - error TS1378: Top-level 'await' expressions are only allowed when the 'module' option is set to 'es2022', 'esnext', 'system', 'node16', 'node18', 'node20', 'nodenext', or 'preserve', and the 'target' option is set to 'es2017' or higher.
+
+132 await initStripe();
+    ~~~~~
+
+server/routes.ts:955:32 - error TS2339: Property 'rows' does not exist on type 'RowList<Record<string, unknown>[]>'.
+
+955       const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+                                   ~~~~
+
+server/routes.ts:1022:32 - error TS2339: Property 'rows' does not exist on type 'RowList<Record<string, unknown>[]>'.
+
+1022       const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+                                    ~~~~
+
+server/routes.ts:1066:32 - error TS2339: Property 'rows' does not exist on type 'RowList<Record<string, unknown>[]>'.
+
+1066       const roleKey = userRole.rows?.[0]?.role_key as string | undefined;
+                                    ~~~~
+
+server/stripeClient.ts:54:5 - error TS2322: Type '"2025-08-27.basil"' is not assignable to type '"2026-02-25.clover"'.
+
+54     apiVersion: '2025-08-27.basil',
+       ~~~~~~~~~~
+
+shared/types.ts:18:11 - error TS2339: Property 'password' does not exist on type '{ id: string; email: string; createdAt: Date; updatedAt: Date; firstName: string | null; lastName: string | null; avatarUrl: string | null; currentTenantId: string | null; }'.
+
+18   const { password, ...safeUser } = user;
+             ~~~~~~~~
+
+
+Found 28 errors in 12 files.
+
+Errors  Files
+     1  client/src/components/ObjectUploader.tsx:5
+     1  client/src/components/examples/AppSidebar.tsx:15
+     1  client/src/components/examples/OnboardingWizard.tsx:9
+     1  client/src/components/examples/PostComposer.tsx:11
+     3  client/src/components/ui/calendar.tsx:55
+     8  client/src/components/ui/chart.tsx:119
+     5  client/src/components/ui/resizable.tsx:11
+     1  client/src/pages/Posts.tsx:351
+     2  server/index.ts:106
+     3  server/routes.ts:955
+     1  server/stripeClient.ts:54
+     1  shared/types.ts:18
+ ELIFECYCLE  Command failed with exit code 2.
+~/workspace$ 
