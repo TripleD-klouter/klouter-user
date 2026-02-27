@@ -662,6 +662,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           updatedAt: new Date()
         })
         .where(eq(tenants.id, tenantId));
+
+      // Clear tenant cache so the next GET /api/tenants/current reflects the completed state
+      await cacheDel(`tenant_current:${req.user!.id}`, `dashboard:${tenantId}`);
       
       res.json({ success: true, message: "Onboarding completed" });
     } catch (error) {
